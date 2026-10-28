@@ -958,6 +958,92 @@ def is_hotkey(kind, code, value, held_keys):
     return kind == EV_KEY and code == PAD_X and value == 1 and PAD_GUIDE in held_keys
 
 
+def is_game_kill_hotkey(kind, code, value, held_keys):
+    """Recognize FN+SELECT without treating ordinary SELECT as a kill request."""
+    return kind == EV_KEY and code == PAD_SELECT and value == 1 and PAD_GUIDE in held_keys
+
+
+def _proc_identity(pid):
+    """Return (process-group, session, start-time) from Linux procfs."""
+    try:
+        text = Path('/proc/%d/stat' % pid).read_text(encoding='ascii')
+        close = text.rfind(')')
+        if close < 0:
+            return None
+        fields = text[close + 2:].split()
+        if len(fields) <= 19:
+            return None
+        return int(fields[2]), int(fields[3]), int(fields[19])
+    except (OSError, ValueError, UnicodeError):
+        return None
+
+
+def _read_game_identity():
+    """Read and validate the session-local MM6 identity written by run-game.sh."""
+    path = os.environ.get('MM6_KILL_PID_FILE', '')
+    if not path:
+        return None
+    try:
+        info = os.stat(path, follow_symlinks=False)
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
+                or info.st_mode & 0o022):
+            return None
+        values = {}
+        for item in Path(path).read_text(encoding='ascii').split():
+            key, value = item.split('=', 1)
+            values[key] = int(value)
+        pid = values['pid']
+        pgid = values['pgid']
+        sid = values['sid']
+        start = values['start']
+        if pid <= 1 or pgid <= 1 or sid <= 1 or start < 0:
+            return None
+        if Path('/proc/%d/comm' % pid).read_text(encoding='ascii').strip() != 'MM6.exe':
+            return None
+        if _proc_identity(pid) != (pgid, sid, start):
+            return None
+        return pid, pgid, sid, start
+    except (KeyError, OSError, ValueError, UnicodeError):
+        return None
+
+
+def terminate_game_from_hotkey():
+    """Terminate only the validated MM6 process group for this private session."""
+    identity = _read_game_identity()
+    if identity is None:
+        log('FN+SELECT: no active MM6 identity')
+        return False
+    pid, pgid, _sid, _start = identity
+    try:
+        os.kill(-pgid, signal.SIGTERM)
+    except ProcessLookupError:
+        log('FN+SELECT: MM6 process group already exited')
+        return False
+    except PermissionError:
+        log('FN+SELECT: permission denied for MM6 process group')
+        return False
+    log('FN+SELECT: SIGTERM MM6 pid=%d pgid=%d' % (pid, pgid))
+    deadline = time.monotonic() + 2.5
+    while time.monotonic() < deadline:
+        if _read_game_identity() is None:
+            log('FN+SELECT: MM6 terminated cleanly')
+            return True
+        time.sleep(0.05)
+    if _read_game_identity() is None:
+        log('FN+SELECT: MM6 terminated after grace period')
+        return True
+    try:
+        os.kill(-pgid, signal.SIGKILL)
+        log('FN+SELECT: SIGKILL MM6 pid=%d pgid=%d after timeout' % (pid, pgid))
+        return True
+    except ProcessLookupError:
+        log('FN+SELECT: MM6 exited before SIGKILL')
+        return True
+    except PermissionError:
+        log('FN+SELECT: permission denied for MM6 SIGKILL')
+        return False
+
+
 def run_osk_loop(screen, pad_reader, model, sleep_fn=time.sleep, stop_fn=lambda: False):
     """Main UI loop for on-screen keyboard."""
     screen.draw(model)
@@ -1147,7 +1233,18 @@ def main():
                             # A guide press can have been consumed in the OSK
                             # reader or lost from an older read batch.
                             held.update(held_pad_keys(pfd))
-                        if is_hotkey(kind, code, value, held):
+                        if is_game_kill_hotkey(kind, code, value, held):
+                            if x_forwarded and kfd is not None:
+                                emit_key(kfd, KEY_X, 0)
+                                x_forwarded = False
+                            log('FN+SELECT trigger')
+                            terminate_game_from_hotkey()
+                            held = held_pad_keys(pfd)
+                            log('Hotkey rearmed; FN held=%s' % (PAD_GUIDE in held))
+                            # The kill request may end the session; discard the
+                            # remainder of this earlier read batch.
+                            break
+                        elif is_hotkey(kind, code, value, held):
                             if x_forwarded and kfd is not None:
                                 emit_key(kfd, KEY_X, 0)
                                 x_forwarded = False
@@ -1159,15 +1256,8 @@ def main():
                             # the rest of this earlier read is now stale.
                             break
                         elif code == PAD_X and kfd is not None:
-                            # gptokeyb reserves X as F12. Only this daemon
-                            # forwards a plain X, so the opening combo cannot
-                            # leak a letter before its window gains focus.
-                            if value == 1:
-                                emit_key(kfd, KEY_X, 1)
-                                x_forwarded = True
-                            elif value == 0 and x_forwarded:
-                                emit_key(kfd, KEY_X, 0)
-                                x_forwarded = False
+                            # gptokeyb maps X = x natively (1:1 with OpenEnroth).
+                            pass
             return 0
         finally:
             if kfd is not None:

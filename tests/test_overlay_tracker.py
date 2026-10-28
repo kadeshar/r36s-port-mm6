@@ -8,7 +8,13 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 OVERLAY = ROOT / "sdcard" / "ports" / "mm6" / "scripts" / "overlay"
 sys.path.insert(0, str(OVERLAY))
-from fps_tracker import FPSTracker  # noqa: E402
+# Import production code without contaminating the release payload with bytecode.
+_previous_bytecode = sys.dont_write_bytecode
+sys.dont_write_bytecode = True
+try:
+    from fps_tracker import FPSTracker  # noqa: E402
+finally:
+    sys.dont_write_bytecode = _previous_bytecode
 
 
 class OverlayTrackerTests(unittest.TestCase):

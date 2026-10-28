@@ -1,0 +1,254 @@
+Wed Oct 28 10:00:50 AM CET 2026
+[New LWP 134959]
+[New LWP 134958]
+[New LWP 134957]
+[New LWP 134953]
+[New LWP 134951]
+[New LWP 134950]
+[New LWP 134949]
+[New LWP 134948]
+[New LWP 134947]
+[New LWP 134945]
+[New LWP 134916]
+[Thread debugging using libthread_db enabled]
+Using host libthread_db library "/lib/aarch64-linux-gnu/libthread_db.so.1".
+0xf702f734 in ?? () from /usr/lib/arm-linux-gnueabihf/libc.so.6
+
+Thread 12 (Thread 0x7e885160 (LWP 134916) "MM6.exe"):
+#0  0xf702f734 in ?? () from /usr/lib/arm-linux-gnueabihf/libc.so.6
+#1  0xf706eeee in ?? () from /usr/lib/arm-linux-gnueabihf/libc.so.6
+Backtrace stopped: previous frame identical to this frame (corrupt stack?)
+
+Thread 11 (Thread 0x7e322160 (LWP 134945) "wine_mmdevapi_n"):
+#0  0xf7077b46 in ?? () from /usr/lib/arm-linux-gnueabihf/libc.so.6
+#1  0xf706e9e6 in ?? () from /usr/lib/arm-linux-gnueabihf/libc.so.6
+#2  0xf706ea24 in ?? () from /usr/lib/arm-linux-gnueabihf/libc.so.6
+#3  0xf70bd47e in read () from /usr/lib/arm-linux-gnueabihf/libc.so.6
+#4  0x6299a4c0 in read (__nbytes=16, __buf=0x4cbf680, __fd=27) at /usr/arm-linux-gnueabihf/include/bits/unistd.h:44
+#5  my_read (fd=27, buf=0x4cbf680, count=16) at /github/workspace/box86/src/wrapped/wrappedlibc.c:1948
+#6  0x62979560 in iFipu (emu=0x64238eb0, fcn=1654236332) at /github/workspace/box86/src/wrapped/generated/wrapper.c:2959
+#7  0xf6c4ac3c in ?? ()
+Backtrace stopped: previous frame identical to this frame (corrupt stack?)
+
+Thread 10 (Thread 0x7dfff160 (LWP 134947) "MM6.exe"):
+#0  0xf702f734 in ?? () from /usr/lib/arm-linux-gnueabihf/libc.so.6
+#1  0xf706eeee in ?? () from /usr/lib/arm-linux-gnueabihf/libc.so.6
+Backtrace stopped: previous frame identical to this frame (corrupt stack?)
+
+Thread 9 (Thread 0x7dbff160 (LWP 134948) "alsoft-mixer"):
+#0  0xf7077b46 in ?? () from /usr/lib/arm-linux-gnueabihf/libc.so.6
+#1  0xf706e9e6 in ?? () from /usr/lib/arm-linux-gnueabihf/libc.so.6
+#2  0xf706ea24 in ?? () from /usr/lib/arm-linux-gnueabihf/libc.so.6
+#3  0xf70bd47e in read () from /usr/lib/arm-linux-gnueabihf/libc.so.6
+#4  0x6299a4c0 in read (__nbytes=16, __buf=0x50bf850, __fd=37) at /usr/arm-linux-gnueabihf/include/bits/unistd.h:44
+#5  my_read (fd=37, buf=0x50bf850, count=16) at /github/workspace/box86/src/wrapped/wrappedlibc.c:1948
+#6  0x62979560 in iFipu (emu=0x64306640, fcn=1654236332) at /github/workspace/box86/src/wrapped/generated/wrapper.c:2959
+#7  0xf6c4ac3c in ?? ()
+Backtrace stopped: previous frame identical to this frame (corrupt stack?)
+
+Thread 8 (Thread 0x7d9ff160 (LWP 134949) "MM6.exe"):
+#0  0xf7077b46 in ?? () from /usr/lib/arm-linux-gnueabihf/libc.so.6
+#1  0xf706e9e6 in ?? () from /usr/lib/arm-linux-gnueabihf/libc.so.6
+#2  0xf706ea24 in ?? () from /usr/lib/arm-linux-gnueabihf/libc.so.6
+#3  0xf70bd47e in read () from /usr/lib/arm-linux-gnueabihf/libc.so.6
+#4  0x6299a4c0 in read (__nbytes=16, __buf=0x52bf850, __fd=41) at /usr/arm-linux-gnueabihf/include/bits/unistd.h:44
+#5  my_read (fd=41, buf=0x52bf850, count=16) at /github/workspace/box86/src/wrapped/wrappedlibc.c:1948
+#6  0x62979560 in iFipu (emu=0x64306c90, fcn=1654236332) at /github/workspace/box86/src/wrapped/generated/wrapper.c:2959
+#7  0xf6c4ac3c in ?? ()
+Backtrace stopped: previous frame identical to this frame (corrupt stack?)
+
+Thread 7 (Thread 0x7d5ff160 (LWP 134950) "winealsa_timer"):
+#0  0xf7077b46 in ?? () from /usr/lib/arm-linux-gnueabihf/libc.so.6
+#1  0xf706e9e6 in ?? () from /usr/lib/arm-linux-gnueabihf/libc.so.6
+#2  0xf706ea24 in ?? () from /usr/lib/arm-linux-gnueabihf/libc.so.6
+#3  0xf70c2cd2 in __select64 () from /usr/lib/arm-linux-gnueabihf/libc.so.6
+#4  0xf70c2d78 in select () from /usr/lib/arm-linux-gnueabihf/libc.so.6
+#5  0x629804d4 in iFipppp (emu=0x7dd40d38, fcn=4144770373) at /github/workspace/box86/src/wrapped/generated/wrapper.c:3787
+#6  0x7e914d64 in ?? ()
+Backtrace stopped: previous frame identical to this frame (corrupt stack?)
+
+Thread 6 (Thread 0x7d3ff160 (LWP 134951) "MM6.exe"):
+#0  0xf7077b46 in ?? () from /usr/lib/arm-linux-gnueabihf/libc.so.6
+#1  0xf706e9e6 in ?? () from /usr/lib/arm-linux-gnueabihf/libc.so.6
+#2  0xf706ea24 in ?? () from /usr/lib/arm-linux-gnueabihf/libc.so.6
+#3  0xf70bd47e in read () from /usr/lib/arm-linux-gnueabihf/libc.so.6
+#4  0x6299a4c0 in read (__nbytes=16, __buf=0x58bf850, __fd=49) at /usr/arm-linux-gnueabihf/include/bits/unistd.h:44
+#5  my_read (fd=49, buf=0x58bf850, count=16) at /github/workspace/box86/src/wrapped/wrappedlibc.c:1948
+#6  0x62979560 in iFipu (emu=0x643072e0, fcn=1654236332) at /github/workspace/box86/src/wrapped/generated/wrapper.c:2959
+#7  0xf6c4ac3c in ?? ()
+Backtrace stopped: previous frame identical to this frame (corrupt stack?)
+
+Thread 5 (Thread 0x796ff160 (LWP 134953) "MM6.exe"):
+#0  0xf7077b46 in ?? () from /usr/lib/arm-linux-gnueabihf/libc.so.6
+#1  0xf706e9e6 in ?? () from /usr/lib/arm-linux-gnueabihf/libc.so.6
+#2  0xf706ea24 in ?? () from /usr/lib/arm-linux-gnueabihf/libc.so.6
+#3  0xf70c2cd2 in __select64 () from /usr/lib/arm-linux-gnueabihf/libc.so.6
+#4  0xf70c2d78 in select () from /usr/lib/arm-linux-gnueabihf/libc.so.6
+#5  0x629804d4 in iFipppp (emu=0x64307930, fcn=4144770373) at /github/workspace/box86/src/wrapped/generated/wrapper.c:3787
+#6  0x7e914d64 in ?? ()
+Backtrace stopped: previous frame identical to this frame (corrupt stack?)
+
+Thread 4 (Thread 0x794ff160 (LWP 134957) "MM6.exe"):
+#0  0xf7077b46 in ?? () from /usr/lib/arm-linux-gnueabihf/libc.so.6
+#1  0xf706e9e6 in ?? () from /usr/lib/arm-linux-gnueabihf/libc.so.6
+#2  0xf706ea24 in ?? () from /usr/lib/arm-linux-gnueabihf/libc.so.6
+#3  0xf70bd47e in read () from /usr/lib/arm-linux-gnueabihf/libc.so.6
+#4  0x6299a4c0 in read (__nbytes=16, __buf=0x5cef850, __fd=63) at /usr/arm-linux-gnueabihf/include/bits/unistd.h:44
+#5  my_read (fd=63, buf=0x5cef850, count=16) at /github/workspace/box86/src/wrapped/wrappedlibc.c:1948
+#6  0x62979560 in iFipu (emu=0x64383e00, fcn=1654236332) at /github/workspace/box86/src/wrapped/generated/wrapper.c:2959
+#7  0xf6c4ac3c in ?? ()
+Backtrace stopped: previous frame identical to this frame (corrupt stack?)
+
+Thread 3 (Thread 0x792ff160 (LWP 134958) "winealsa_timer"):
+#0  0xf7077b46 in ?? () from /usr/lib/arm-linux-gnueabihf/libc.so.6
+#1  0xf706e9e6 in ?? () from /usr/lib/arm-linux-gnueabihf/libc.so.6
+#2  0xf706ea24 in ?? () from /usr/lib/arm-linux-gnueabihf/libc.so.6
+#3  0xf70c2cd2 in __select64 () from /usr/lib/arm-linux-gnueabihf/libc.so.6
+#4  0xf70c2d78 in select () from /usr/lib/arm-linux-gnueabihf/libc.so.6
+#5  0x629804d4 in iFipppp (emu=0x64384450, fcn=4144770373) at /github/workspace/box86/src/wrapped/generated/wrapper.c:3787
+#6  0x7e914d64 in ?? ()
+Backtrace stopped: previous frame identical to this frame (corrupt stack?)
+
+Thread 2 (Thread 0x790ff160 (LWP 134959) "MM6.exe"):
+#0  0xf7077b46 in ?? () from /usr/lib/arm-linux-gnueabihf/libc.so.6
+#1  0xf706e9e6 in ?? () from /usr/lib/arm-linux-gnueabihf/libc.so.6
+#2  0xf706ea24 in ?? () from /usr/lib/arm-linux-gnueabihf/libc.so.6
+#3  0xf70c2cd2 in __select64 () from /usr/lib/arm-linux-gnueabihf/libc.so.6
+#4  0xf70c2d78 in select () from /usr/lib/arm-linux-gnueabihf/libc.so.6
+#5  0x629804d4 in iFipppp (emu=0x64384aa0, fcn=4144770373) at /github/workspace/box86/src/wrapped/generated/wrapper.c:3787
+#6  0x7e914d64 in ?? ()
+Backtrace stopped: previous frame identical to this frame (corrupt stack?)
+
+Thread 1 (Thread 0xf7166220 (LWP 134779) "MM6.exe"):
+#0  0xf702f734 in ?? () from /usr/lib/arm-linux-gnueabihf/libc.so.6
+#1  0xf706eeee in ?? () from /usr/lib/arm-linux-gnueabihf/libc.so.6
+Backtrace stopped: previous frame identical to this frame (corrupt stack?)
+[Inferior 1 (process 134779) detached]
+ptrace: Operation not permitted.
+ptrace: Operation not permitted.
+[2026-10-28T05:50:05Z] registry_ready
+[2026-10-28T05:50:13Z] game_launch stage=/run/mm6-r36s-2562/mm6-work/game
+[2026-10-28T05:59:19Z] game_exit elapsed=538
+[2026-10-28T05:59:19Z] session_cleanup rc=0
+[2026-10-28T07:56:06Z] session_start pid=81053 audio=alsa overlay=3 data_ro=1 stage=/run/mm6-r36s-80679/mm6-work/game
+[2026-10-28T07:56:06Z] staged_writable_data_new_lod=1
+[2026-10-28T07:56:06Z] audio_config mode=alsa alsa_config=/roms2/ports/mm6/asound.conf
+[2026-10-28T07:56:07Z] audio_assets mss32=present mss32a=present audiere=present audio_snd=present sounds_dir=present mp3_count=15
+[2026-10-28T07:56:07Z] audio_backend=dsoal_winmm
+[2026-10-28T07:56:07Z] renderer_selected overlay=3 stage=/run/mm6-r36s-80679/mm6-work/game
+[2026-10-28T07:56:26Z] registry_ready
+[2026-10-28T07:56:34Z] game_launch stage=/run/mm6-r36s-80679/mm6-work/game
+[2026-10-28T08:10:56Z] game_exit elapsed=855
+[2026-10-28T08:10:56Z] session_cleanup rc=0
+[2026-10-28T08:28:05Z] session_start pid=120272 audio=alsa overlay=3 data_ro=1 stage=/run/mm6-r36s-120070/mm6-work/game
+[2026-10-28T08:28:05Z] staged_writable_data_new_lod=1
+[2026-10-28T08:28:05Z] audio_config mode=alsa alsa_config=/roms2/ports/mm6/asound.conf
+[2026-10-28T08:28:05Z] audio_assets mss32=present mss32a=present audiere=present audio_snd=present sounds_dir=present mp3_count=15
+[2026-10-28T08:28:06Z] audio_backend=dsoal_winmm
+[2026-10-28T08:28:06Z] renderer_selected overlay=3 stage=/run/mm6-r36s-120070/mm6-work/game
+[2026-10-28T08:28:24Z] registry_ready
+[2026-10-28T08:28:33Z] game_launch stage=/run/mm6-r36s-120070/mm6-work/game
+[2026-10-28T08:28:40Z] game_identity pid=120924 pgid=120777 sid=120777
+[2026-10-28T08:32:41Z] game_exit elapsed=241
+[2026-10-28T08:32:41Z] session_cleanup rc=0
+[2026-10-28T08:34:31Z] session_start pid=125739 audio=disabled overlay=3 data_ro=1 stage=/run/mm6-r36s-124945/mm6-work/game
+[2026-10-28T08:34:31Z] staged_writable_data_new_lod=1
+[2026-10-28T08:34:31Z] audio_config mode=disabled alsa_config=/roms2/ports/mm6/asound.conf
+[2026-10-28T08:34:32Z] audio_assets mss32=present mss32a=present audiere=present audio_snd=present sounds_dir=present mp3_count=15
+[2026-10-28T08:34:32Z] audio_backend=builtin_dsound
+[2026-10-28T08:34:32Z] renderer_selected overlay=3 stage=/run/mm6-r36s-124945/mm6-work/game
+[2026-10-28T08:34:51Z] registry_ready
+[2026-10-28T08:34:59Z] game_launch stage=/run/mm6-r36s-124945/mm6-work/game
+[2026-10-28T08:35:07Z] game_identity pid=126379 pgid=126232 sid=126232
+[2026-10-28T08:41:09Z] game_exit elapsed=362
+[2026-10-28T08:41:09Z] session_cleanup rc=0
+[2026-10-28T08:42:49Z] session_start pid=134160 audio=alsa overlay=3 data_ro=1 stage=/run/mm6-r36s-133600/mm6-work/game
+[2026-10-28T08:42:49Z] staged_writable_data_new_lod=1
+[2026-10-28T08:42:49Z] audio_config mode=alsa alsa_config=/roms2/ports/mm6/asound.conf
+[2026-10-28T08:42:50Z] audio_assets mss32=present mss32a=present audiere=present audio_snd=present sounds_dir=present mp3_count=15
+[2026-10-28T08:42:50Z] audio_backend=dsoal_winmm
+[2026-10-28T08:42:50Z] renderer_selected overlay=3 stage=/run/mm6-r36s-133600/mm6-work/game
+[2026-10-28T08:43:09Z] registry_ready
+[2026-10-28T08:43:17Z] game_launch stage=/run/mm6-r36s-133600/mm6-work/game
+[2026-10-28T08:43:24Z] game_identity pid=134779 pgid=134629 sid=134629
+[09:57:16] t=248  cpu=+30    ws=+7     thr=12  streak0=0   frame=4a50e503d4f6 same=27  rss=101984kB avail=300340kB load=0.68 134950:S:+14,134951:S:+8,134958:S:+7,134959:R:+1
+[09:57:19] t=249  cpu=+30    ws=+6     thr=12  streak0=0   frame=4a50e503d4f6 same=27  rss=101984kB avail=300300kB load=0.62 134950:S:+13,134951:S:+8,134958:S:+7,134959:S:+2
+[09:57:23] t=250  cpu=+30    ws=+7     thr=12  streak0=0   frame=4a50e503d4f6 same=28  rss=101984kB avail=300076kB load=0.65 134950:S:+14,134951:S:+7,134958:S:+8,134959:S:+1
+[09:57:26] t=251  cpu=+49    ws=+11    thr=12  streak0=0   frame=4a50e503d4f6 same=28  rss=101984kB avail=300288kB load=0.68 134950:S:+20,134951:S:+13,134953:S:+1,134958:S:+12,134959:S:+3
+[09:57:29] t=252  cpu=+27    ws=+6     thr=12  streak0=0   frame=4a50e503d4f6 same=28  rss=101984kB avail=300204kB load=0.68 134950:S:+13,134951:S:+7,134958:S:+6,134959:S:+1
+[09:57:32] t=253  cpu=+32    ws=+5     thr=12  streak0=0   frame=4a50e503d4f6 same=28  rss=101984kB avail=300480kB load=0.87 134950:S:+13,134951:S:+8,134958:S:+9,134959:S:+2
+[09:57:35] t=254  cpu=+28    ws=+8     thr=12  streak0=0   frame=4a50e503d4f6 same=28  rss=101984kB avail=300236kB load=0.87 134950:S:+13,134951:S:+7,134958:S:+7,134959:S:+1
+[09:57:40] t=255  cpu=+32    ws=+6     thr=12  streak0=0   frame=4a50e503d4f6 same=29  rss=101984kB avail=300060kB load=0.80 134950:S:+14,134951:S:+8,134958:S:+8,134959:S:+2
+[09:57:43] t=256  cpu=+45    ws=+8     thr=12  streak0=0   frame=4a50e503d4f6 same=29  rss=101984kB avail=300328kB load=0.73 134950:S:+18,134951:S:+13,134958:S:+11,134959:S:+3
+[09:57:46] t=257  cpu=+28    ws=+7     thr=12  streak0=0   frame=4a50e503d4f6 same=29  rss=101984kB avail=300040kB load=0.73 134950:S:+13,134951:S:+7,134958:S:+7,134959:S:+1
+[09:57:49] t=258  cpu=+31    ws=+6     thr=12  streak0=0   frame=4a50e503d4f6 same=29  rss=101984kB avail=298248kB load=0.67 134950:S:+14,134951:S:+8,134958:S:+7,134959:S:+2
+[09:57:52] t=259  cpu=+31    ws=+6     thr=12  streak0=0   frame=4a50e503d4f6 same=29  rss=101984kB avail=291384kB load=0.70 134950:S:+14,134951:R:+8,134958:S:+8,134959:S:+1
+[09:57:56] t=260  cpu=+31    ws=+8     thr=12  streak0=0   frame=4a50e503d4f6 same=30  rss=101984kB avail=296820kB load=0.70 134950:R:+13,134951:S:+8,134958:R:+8,134959:S:+2
+[09:57:59] t=261  cpu=+45    ws=+9     thr=12  streak0=0   frame=4a50e503d4f6 same=30  rss=102180kB avail=298784kB load=0.72 134950:S:+19,134951:S:+12,134958:S:+11,134959:S:+3
+[09:58:02] t=262  cpu=+28    ws=+7     thr=12  streak0=0   frame=4a50e503d4f6 same=30  rss=102180kB avail=298636kB load=0.67 134950:S:+12,134951:S:+7,134958:S:+8,134959:S:+1
+[09:58:05] t=263  cpu=+34    ws=+6     thr=12  streak0=0   frame=4a50e503d4f6 same=30  rss=102180kB avail=304064kB load=0.67 134950:R:+15,134951:S:+9,134958:S:+8,134959:S:+2
+[09:58:08] t=264  cpu=+29    ws=+7     thr=12  streak0=0   frame=4a50e503d4f6 same=30  rss=102180kB avail=304308kB load=0.77 134950:S:+13,134951:S:+7,134958:S:+7,134959:S:+2
+[09:58:13] t=265  cpu=+31    ws=+6     thr=12  streak0=0   frame=4a50e503d4f6 same=31  rss=102180kB avail=304100kB load=0.79 134950:R:+13,134951:S:+8,134957:S:+1,134958:R:+8,134959:S:+1
+[09:58:16] t=266  cpu=+47    ws=+10    thr=12  streak0=0   frame=4a50e503d4f6 same=31  rss=102180kB avail=305800kB load=0.89 134950:S:+20,134951:S:+12,134958:S:+12,134959:S:+3
+[09:58:19] t=267  cpu=+29    ws=+8     thr=12  streak0=0   frame=4a50e503d4f6 same=31  rss=102180kB avail=305896kB load=0.89 134950:S:+13,134951:S:+8,134958:S:+7,134959:S:+1
+[09:58:22] t=268  cpu=+32    ws=+6     thr=12  streak0=0   frame=4a50e503d4f6 same=31  rss=102180kB avail=306056kB load=0.82 134950:S:+14,134951:S:+8,134958:S:+8,134959:S:+2
+[09:58:25] t=269  cpu=+30    ws=+6     thr=12  streak0=0   frame=4a50e503d4f6 same=31  rss=102180kB avail=306180kB load=0.82 134950:S:+13,134951:R:+8,134958:S:+7,134959:S:+2
+[09:58:30] t=270  cpu=+29    ws=+5     thr=12  streak0=0   frame=4a50e503d4f6 same=32  rss=102180kB avail=306204kB load=0.83 134950:S:+13,134951:S:+8,134958:S:+7,134959:S:+1
+[09:58:33] t=271  cpu=+46    ws=+12    thr=12  streak0=0   frame=4a50e503d4f6 same=32  rss=102092kB avail=306504kB load=0.77 134950:S:+19,134951:S:+12,134958:S:+12,134959:S:+3
+[09:58:36] t=272  cpu=+29    ws=+6     thr=12  streak0=0   frame=4a50e503d4f6 same=32  rss=102092kB avail=306504kB load=0.77 134950:S:+13,134951:S:+8,134958:S:+7,134959:S:+1
+[09:58:39] t=273  cpu=+30    ws=+6     thr=12  streak0=0   frame=4a50e503d4f6 same=32  rss=102092kB avail=306428kB load=0.78 134950:S:+13,134951:S:+7,134958:S:+8,134959:S:+2
+[09:58:42] t=274  cpu=+29    ws=+7     thr=12  streak0=0   frame=4a50e503d4f6 same=32  rss=102092kB avail=306188kB load=0.72 134950:S:+13,134951:S:+8,134958:S:+7,134959:S:+1
+[09:58:46] t=275  cpu=+32    ws=+5     thr=12  streak0=0   frame=4a50e503d4f6 same=33  rss=102092kB avail=306520kB load=0.72 134950:S:+14,134951:S:+8,134958:S:+8,134959:S:+2
+[09:58:49] t=276  cpu=+44    ws=+11    thr=12  streak0=0   frame=4a50e503d4f6 same=33  rss=102092kB avail=306844kB load=0.82 134950:S:+19,134951:S:+11,134958:S:+12,134959:S:+2
+[09:58:52] t=277  cpu=+31    ws=+6     thr=12  streak0=0   frame=4a50e503d4f6 same=33  rss=102092kB avail=306480kB load=0.76 134950:S:+13,134951:S:+8,134953:S:+1,134958:S:+7,134959:S:+2
+[09:58:55] t=278  cpu=+30    ws=+7     thr=12  streak0=0   frame=4a50e503d4f6 same=33  rss=102092kB avail=306556kB load=0.76 134950:S:+13,134951:S:+8,134958:S:+8,134959:S:+1
+[09:58:59] t=279  cpu=+31    ws=+7     thr=12  streak0=0   frame=4a50e503d4f6 same=33  rss=102092kB avail=306448kB load=0.70 134950:S:+13,134951:S:+7,134958:S:+8,134959:S:+3
+[09:59:03] t=280  cpu=+30    ws=+6     thr=12  streak0=0   frame=4a50e503d4f6 same=34  rss=102092kB avail=306532kB load=0.64 134950:S:+14,134951:S:+8,134958:S:+7,134959:R:+1
+[09:59:06] t=281  cpu=+45    ws=+9     thr=12  streak0=0   frame=4a50e503d4f6 same=34  rss=102092kB avail=306564kB load=0.64 134950:S:+18,134951:S:+12,134958:S:+12,134959:R:+3
+[09:59:09] t=282  cpu=+31    ws=+5     thr=12  streak0=0   frame=4a50e503d4f6 same=34  rss=102092kB avail=306468kB load=0.59 134950:S:+14,134951:S:+8,134958:S:+8,134959:S:+1
+[09:59:12] t=283  cpu=+29    ws=+9     thr=12  streak0=0   frame=4a50e503d4f6 same=34  rss=102092kB avail=306804kB load=0.54 134950:S:+14,134951:S:+7,134958:S:+7,134959:S:+1
+[09:59:15] t=284  cpu=+31    ws=+5     thr=12  streak0=0   frame=4a50e503d4f6 same=34  rss=102092kB avail=306516kB load=0.54 134950:S:+13,134951:S:+8,134958:S:+8,134959:S:+2
+[09:59:19] t=285  cpu=+30    ws=+6     thr=12  streak0=0   frame=4a50e503d4f6 same=35  rss=102092kB avail=306392kB load=0.58 134950:S:+13,134951:S:+8,134958:S:+7,134959:S:+2
+[09:59:22] t=286  cpu=+44    ws=+10    thr=12  streak0=0   frame=4a50e503d4f6 same=35  rss=102092kB avail=306552kB load=0.61 134950:S:+20,134951:S:+12,134958:S:+11,134959:S:+1
+[09:59:25] t=287  cpu=+32    ws=+7     thr=12  streak0=0   frame=4a50e503d4f6 same=35  rss=102092kB avail=306448kB load=0.61 134950:S:+14,134951:S:+8,134958:S:+8,134959:S:+2
+[09:59:29] t=288  cpu=+31    ws=+6     thr=12  streak0=0   frame=4a50e503d4f6 same=35  rss=102092kB avail=300612kB load=0.56 134950:S:+14,134951:S:+8,134958:S:+7,134959:S:+2
+[09:59:32] t=289  cpu=+32    ws=+6     thr=12  streak0=0   frame=4a50e503d4f6 same=35  rss=102092kB avail=300960kB load=0.52 134950:S:+13,134951:S:+8,134958:S:+9,134959:S:+2
+[09:59:36] t=290  cpu=+29    ws=+7     thr=12  streak0=0   frame=4a50e503d4f6 same=36  rss=102092kB avail=299192kB load=0.52 134950:S:+13,134951:S:+7,134958:S:+7,134959:S:+2
+[09:59:39] t=291  cpu=+44    ws=+10    thr=12  streak0=0   frame=4a50e503d4f6 same=36  rss=102020kB avail=310076kB load=0.48 134950:S:+18,134951:S:+13,134958:S:+11,134959:S:+2
+[09:59:42] t=292  cpu=+30    ws=+5     thr=12  streak0=0   frame=4a50e503d4f6 same=36  rss=102020kB avail=309784kB load=0.52 134950:R:+14,134951:S:+8,134958:R:+7,134959:S:+1
+[09:59:45] t=293  cpu=+30    ws=+7     thr=12  streak0=0   frame=4a50e503d4f6 same=36  rss=102020kB avail=309876kB load=0.52 134950:S:+13,134951:S:+7,134958:S:+8,134959:S:+2
+[09:59:48] t=294  cpu=+32    ws=+7     thr=12  streak0=0   frame=4a50e503d4f6 same=36  rss=102020kB avail=310072kB load=0.48 134950:S:+13,134951:S:+9,134958:S:+8,134959:S:+2
+[09:59:52] t=295  cpu=+29    ws=+6     thr=12  streak0=0   frame=4a50e503d4f6 same=37  rss=102020kB avail=309952kB load=0.44 134950:S:+13,134951:S:+7,134953:S:+1,134958:S:+7,134959:S:+1
+[09:59:56] t=296  cpu=+45    ws=+9     thr=12  streak0=0   frame=4a50e503d4f6 same=37  rss=102020kB avail=310344kB load=0.44 134950:R:+19,134951:S:+12,134958:R:+11,134959:S:+3
+[09:59:59] t=297  cpu=+30    ws=+9     thr=12  streak0=0   frame=4a50e503d4f6 same=37  rss=102020kB avail=310236kB load=0.48 134950:S:+13,134951:S:+8,134958:S:+8,134959:S:+1
+[10:00:02] t=298  cpu=+31    ws=+6     thr=12  streak0=0   frame=4a50e503d4f6 same=37  rss=102020kB avail=309888kB load=0.44 134950:S:+14,134951:S:+8,134958:S:+7,134959:S:+2
+[10:00:05] t=299  cpu=+29    ws=+6     thr=12  streak0=0   frame=4a50e503d4f6 same=37  rss=102020kB avail=309904kB load=0.44 134950:S:+12,134951:S:+7,134958:S:+8,134959:S:+2
+[10:00:09] t=300  cpu=+29    ws=+7     thr=12  streak0=0   frame=4a50e503d4f6 same=38  rss=102020kB avail=310084kB load=0.41 134950:S:+13,134951:S:+8,134958:S:+7,134959:S:+1
+[10:00:12] t=301  cpu=+45    ws=+9     thr=12  streak0=0   frame=4a50e503d4f6 same=38  rss=102020kB avail=309980kB load=0.38 134950:S:+19,134951:S:+12,134958:S:+11,134959:S:+3
+[10:00:15] t=302  cpu=+28    ws=+7     thr=12  streak0=0   frame=4a50e503d4f6 same=38  rss=102020kB avail=310224kB load=0.38 134950:R:+12,134951:S:+7,134958:R:+8,134959:S:+1
+[10:00:18] t=303  cpu=+31    ws=+6     thr=12  streak0=0   frame=4a50e503d4f6 same=38  rss=102020kB avail=310208kB load=0.35 134950:S:+14,134951:S:+8,134958:S:+7,134959:S:+2
+[10:00:21] t=304  cpu=+30    ws=+5     thr=12  streak0=0   frame=4a50e503d4f6 same=38  rss=102020kB avail=309992kB load=0.32 134950:R:+13,134951:S:+8,134957:S:+1,134958:R:+7,134959:S:+1
+[10:00:25] t=305  cpu=+30    ws=+8     thr=12  streak0=0   frame=4a50e503d4f6 same=39  rss=102020kB avail=309872kB load=0.32 134950:S:+13,134951:R:+8,134958:S:+7,134959:S:+2
+[10:00:29] t=306  cpu=+43    ws=+9     thr=12  streak0=0   frame=4a50e503d4f6 same=39  rss=102020kB avail=309804kB load=0.29 134950:S:+18,134951:S:+11,134958:S:+12,134959:S:+2
+[10:00:32] t=307  cpu=+30    ws=+6     thr=12  streak0=0   frame=4a50e503d4f6 same=39  rss=102020kB avail=309968kB load=0.27 134950:R:+13,134951:S:+8,134958:R:+7,134959:S:+2
+[10:00:35] t=308  cpu=+31    ws=+6     thr=12  streak0=0   frame=4a50e503d4f6 same=39  rss=102020kB avail=309688kB load=0.27 134950:S:+14,134951:S:+8,134958:S:+7,134959:S:+2
+[10:00:38] t=309  cpu=+30    ws=+6     thr=12  streak0=0   frame=4a50e503d4f6 same=39  rss=102020kB avail=309784kB load=0.25 134950:S:+13,134951:S:+7,134958:S:+9,134959:S:+1
+[10:00:42] t=310  cpu=+31    ws=+7     thr=12  streak0=0   frame=4a50e503d4f6 same=40  rss=102020kB avail=310048kB load=0.25 134950:S:+14,134951:S:+8,134958:S:+7,134959:S:+2
+[10:00:45] t=311  cpu=+43    ws=+9     thr=12  streak0=0   frame=4a50e503d4f6 same=40  rss=102020kB avail=309684kB load=0.39 134950:S:+18,134951:S:+12,134958:S:+11,134959:S:+2
+[10:00:48] t=312  cpu=+31    ws=+7     thr=12  streak0=0   frame=4a50e503d4f6 same=40  rss=102020kB avail=310080kB load=0.36 134950:S:+14,134951:S:+8,134958:S:+8,134959:R:+1
+5870bf87c45051b1eb98f461a81de88f7c3c88e399e9810c093179d91a2fd013  /home/ark/.local/share/mm6-r36s/box86
+607103a70e318e78c35eeec8475a747ce189393ab895abcec952c457355bd764  /home/ark/.local/share/mm6-r36s/wine-8.0-x86/bin/wine
+899e6f5164ab24fe2863aa22f102f3baa60dc4a0f9978e79ed4588fab57b78f8  /roms2/ports/mm6/compat/alsa-legacy-armhf/libasound.so.2
+63037ef0abbca8d4be0bbda7d07c897995135dd61b1115d39a1ae3ff21ecc585  /roms2/ports/mm6/scripts/run-game.sh
+dc99d8c0f321ba4ca3d3db1adee3e6a88b771428aee062e75b0d4c41725314ed  /roms2/ports/mm6/scripts/freeze-watch.sh
+d4e0b436538b4d7b14c2ac95e311e348b24fbf20fff6f3305e574ba7cd270e63  /roms2/ports/mm6/asound.conf
+
+Displaying notes found in: .note.ABI-tag
+  Owner                Data size 	Description
+  GNU                  0x00000010	NT_GNU_ABI_TAG (ABI version tag)
+    OS: Linux, ABI: 3.2.0
+
+Displaying notes found in: .note.gnu.build-id
+  Owner                Data size 	Description
+  GNU                  0x00000014	NT_GNU_BUILD_ID (unique build ID bitstring)
+    Build ID: 27f2d0f0aca2abec0c17e3dff737a6961db25341

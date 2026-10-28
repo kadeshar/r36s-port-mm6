@@ -1,5 +1,128 @@
 # MM6 port — session memory (newest first)
 
+## 2026-10-28 — Fixed A/B Button Inversion, Restored Full Select Hotkeys & Escape Navigation
+
+- **Request:** User tested the previous build on the R36S console and reported:
+  1. Whole section "Game & Menu Controls (Escape Navigation)" does not work.
+  2. A/B buttons are inverted.
+- **Root Cause Analysis:**
+  1. **A/B Inversion:** On the R36S, physical button "A" is evdev `0x131` (SDL button 1) and "B" is `0x130` (SDL button 0). With the previous mapping (`a = a`, `b = space`), physical A was triggering `a` (Attack) and physical B was triggering `space` (Search/Interact). For handheld ergonomics and RPG expectations, button A is the primary interact/confirm action (`space`) and button B is the attack/cancel action (`a`).
+  2. **Game & Menu Controls / Escape Navigation:**
+     - In `run-game.sh`, `export HOTKEY=guide` configured `gptokeyb` to listen to the Guide/FN button (`b16`) as the modifier, rather than **SELECT** (`b12`). Because of this, holding Select did not trigger any of the `_hk` hotkeys (e.g. `b_hk = esc`, `a_hk`, `y_hk = m`, or shoulder flight controls `r1_hk/r2_hk/l1_hk/l2_hk`).
+     - Furthermore, when the user attempted `Select + B`, `gptokeyb` emitted `esc` (from `back`) and `space` (from `b`) simultaneously; in MM6, pressing `space` immediately activates the default focused button ("Return to Game") in the Game Options menu, closing it instantly in the same frame.
+     - With `export HOTKEY=back`, `gptokeyb` properly consumes Select as the hotkey modifier without emitting stray keys. Holding Select + tapping B (or A) fires `KEY_ESC` cleanly without key collisions.
+- **Changes Made:**
+  - [controls.gptk](sdcard/ports/mm6/controls.gptk):
+    - Swapped A/B actions: `a = space` (Interact / Search / Confirm), `b = a` (Attack / Pass turn).
+    - Configured dual-button Escape hotkeys: `b_hk = esc` and `a_hk = esc` (pressing Select + either face button opens Game Options / dismisses dialogs reliably).
+    - Kept `back = esc`, `start = enter`, `l3 = z`, `r3 = ctrl`.
+    - Added `x_hk = h` (History / Quests) and `y_hk = m` (Automap / Map Book).
+    - Retained flight controls: `r1_hk = insert` (fly down), `r2_hk = pageup` (fly up), `l1_hk/l2_hk = home` (land).
+  - [run-game.sh](sdcard/ports/mm6/scripts/run-game.sh):
+    - Changed `export HOTKEY=guide` to `export HOTKEY=back` so Select acts as the modifier.
+    - Added `SDL_GAMECONTROLLERCONFIG_FILE="$MM6_WORK/gamecontrollerdb.txt"` staging so controller definitions are reliably preserved across `sudo` for `gptokeyb`.
+  - [README.md](README.md):
+    - Updated the controls tables to document A (Interact / Search) and B (Attack).
+    - Clarified Escape combos: `Select + B` (Primary Escape), `Select + A` (Alternate Escape), and `Select` (Direct tap on supported firmware).
+- **Validation & Deployment:**
+  - Offline unit tests: 44 tests ran (43 passed, 1 skipped).
+  - Runtime manifest: 10/10 artifacts verified.
+  - Preflight on console confirmed `gamedata` and `Saves` integrity.
+  - Timestamped rollback backups created on console: `/roms2/ports/mm6/controls.gptk.rollback.20261028-1518` and `/roms2/ports/mm6/scripts/run-game.sh.rollback.20261028-1518`.
+  - Uploaded and verified files on console:
+    - `/roms2/ports/mm6/controls.gptk` (SHA256: `692b23025ed9f4a81dcffda1f8cefd0dc08e865a4510fc78c8b28c1e52510d36`)
+    - `/roms2/ports/mm6/scripts/run-game.sh` (SHA256: `2f19d4424440e2f40f27c4d3bad461d3bc4ecbe4ef46eb6b355d67b604ba4e37`, `chmod +x`)
+  - Target `gamedata` and `gamedata/Saves` verified completely untouched.
+  - No Git operations performed.
+- **User-only next test:** Launch the game on console, verify:
+  1. Button **A** now searches/interacts/confirms (`Space`), and button **B** attacks (`A`).
+  2. Holding **SELECT + B** (or **SELECT + A**) opens the Game Options menu and dismisses text boxes/dialogues (`ESC`).
+  3. **SELECT + Y** opens Automap (`M`), and **SELECT + X** opens History/Quests (`H`).
+
+
+## 2026-10-28 — Restructured README to match PD2; aligned controls 1:1 with OpenEnroth and fixed ESC binding
+
+- **Request:** Restructure `README.md` to mirror the Project Diablo 2 R36S port layout with special focus on controls. Fix the missing ESC button binding on R36S. Mirror the control layout 1:1 from PortMaster OpenEnroth (`openenroth`).
+- **Investigation:**
+  - Evaluated OpenEnroth's official PortMaster layout (`ports/openenroth/openenroth/OpenEnroth.gptk` and `README.md`). OpenEnroth maps `back = esc`, `start = enter`, `l3 = z`, `r3 = ctrl`, `l2 = leftshift` (hold to run), `a = a` (attack), `b = space` (interact), `x = x` (jump), `y = y` (yell), `l1 = s` (cast spell), `right_analog_up/down` (look up/down), and flight hotkeys `r1_hk = insert` (fly down), `r2_hk = pageup` (fly up), `l1_hk/l2_hk = home` (land).
+  - Diagnosed why ESC was non-functional on R36S: On RK3326 ArkOS/dArkOS, the gamepad has no physical `guide` button in SDL controller mappings. With hotkey definitions present, `gptokeyb` defaults to `back` (Select) as the hotkey modifier, consuming standalone `Select` presses. Furthermore, previous `b_hk` was mapped to `r` (Rest), leaving no button combination capable of sending `ESC`.
+- **Changes made:**
+  - [README.md](README.md): Restructured completely to mirror the Project Diablo 2 format. Added Key Production Features (display, audio, memory guard, dynarec, controls, start menu, OSK, overlay), Installation on R36S Console (GOG requirements, step-by-step), Repository Structure, exhaustive 1:1 Controls tables (Mouse, Game/Menu navigation, Party movement/actions, Flight controls, In-game shortcuts), Support link, and Licenses/Credits.
+  - [controls.gptk](sdcard/ports/mm6/controls.gptk): Aligned 1:1 with OpenEnroth. Mapped `back = esc` and added `b_hk = esc` (Select + B = Escape) so Escape works both on standalone tap and reliably when Select acts as the hotkey modifier (matching PD2 conventions). Restored `x = x` for Jump. Retained OpenEnroth flight hotkeys and helpful spellbook/automap shortcuts.
+  - [osk.py](sdcard/ports/mm6/scripts/osk.py): Removed redundant uinput `PAD_X` manual forwarding now that `gptokeyb` natively maps `x = x`.
+- **Validation & Deployment:**
+  - Offline test suite: 44 tests ran, 43 passed, 1 skipped (Git Bash symlink limitation).
+  - Runtime manifest verification: all 10 pinned artifacts verified with correct SHA-256 hashes.
+  - Read-only console input inspection via SSH confirmed controller name `GO-Super Gamepad` and button mappings.
+  - **SSH Deployment:** User requested deployment. Preflight verified no `MM6.exe` was active. Staged files in `/tmp/mm6-deploy-20261028`, verified remote SHA256 hashes and `python3 -m py_compile`, created rollback copies (`/roms2/ports/mm6/controls.gptk.rollback.20261028-143336` and `/roms2/ports/mm6/scripts/osk.py.rollback.20261028-143336`), and atomically installed `controls.gptk` (SHA256: `3906d538c9545a5536c238911d2925ab7deb4fd056c837c184d20a7683c56c1b`) and `osk.py` (SHA256: `caa0d6811dd1773aa8707e296a1dfdf189b818a9802b1026e941d8083da34c1b`).
+  - Target `gamedata`, `gamedata/Saves`, and `gamedata/saves` metadata matched identically before and after deployment (size, mtime, inode preserved). No game launch or process stop performed.
+  - No Git operations executed. Original `C:\Games\Might and Magic 6` untouched.
+- **User-only next test:** Launch Might and Magic VI from EmulationStation, test `Select` and `Select + B` to verify Escape dismisses text boxes and opens the Game Options menu. Verify `X` for Jump and flight controls under active Fly spell.
+
+## 2026-10-28 — Removed second registry blocker and redeployed
+
+- User reported the menu opened but MM6 still did not reach its main menu. Read-only logs from sessions at 12:48/12:49 UTC showed three Wine audio registry checks passed, then `registry_setup_failed` before `game_launch`; no MM6 process was created. This was caused by the new non-ASCII MM6 game-key verification (`Might and Magic® VI`) being unreliable through Wine `reg.exe` under the ARM/Box86 shell.
+- Updated [run-game.sh](<sdcard/ports/mm6/scripts/run-game.sh>) to keep mandatory `regedit.exe` imports and strict verification of the three critical Wine/audio values, but no longer block startup on the non-audio MM6 game-key query. It records `registry_game_settings_imported`; imported settings remain controlled by the shipped registry file. Updated synthetic tests; focused audio/lifecycle tests passed 8/8 and 11/11.
+- Redeployed only `run-game.sh` after no-game preflight. Temporary upload SHA256 and installed remote SHA256: `00ca33fce4884047af6fa36d3cff70d06c76364cfab8a82d4ced3b18c65c9c79`; remote `bash -n` passed. Rollback: `/roms2/ports/mm6/run-game.sh.rollback.20261028-135819`. Gamedata/Saves/saves metadata matched before/after; no game launch/stop by agent.
+- **User-only next test:** launch menu, choose AUDIO ON, verify whether MM6 now reaches its main menu. If it still does not, report it; logs should now distinguish `registry_ready` from `game_launch`. Do not change game data/saves.
+
+## 2026-10-28 — Fixed and redeployed registry DWORD verification blocker
+
+- User reported startup menu appeared but game did not launch after the first deployment. Read-only console logs showed staging completed, `Audio`, `dsound`, and `dsoal-aldrv` verification passed, then `registry_setup_failed` before `game_launch`; no MM6 process was running. Root cause: Wine `reg.exe` formats DWORD values with zero-padded hex (`0x00000007`/`0x00000009`), while the launcher expected short forms.
+- Corrected local [run-game.sh](<sdcard/ports/mm6/scripts/run-game.sh>) to use Wine-compatible zero-padded DWORD expectations and updated synthetic tests. Audio setup and lifecycle focused tests passed 8/8 and 11/11.
+- User had already authorized deployment; preflight again found no game process. Uploaded only `run-game.sh` via `/tmp/mm6-run-game.fix.new`, verified SHA256 `31fcdc60151f564fb95ac8fafedc8f2cb0e9f1acef213c307b0fdc9988f18196`, ran remote `bash -n`, and atomically installed it. Rollback: `/roms2/ports/mm6/run-game.sh.rollback.20261028-134800` outside gamedata.
+- Console gamedata, `gamedata/Saves`, and `gamedata/saves` metadata matched the deployment preflight/after check. No game launched/stopped by agent; no data or saves changed. `freeze-watch.sh` remains not deployed.
+- **User-only next step:** launch menu, select AUDIO ON, and confirm whether the game now reaches the main menu. If it still exits, report the result; if it reaches the game, test menu/load/gameplay and normal exit. A later crash/freeze remains an AUDIO ON failure even if launcher cleanup returns correctly.
+
+## 2026-10-28 — Deployed dead-leader recovery launcher after user confirmation
+
+- User confirmed the frozen session had ended and explicitly requested deployment. Read-only preflight found no `MM6.exe` process. Uploaded only local [run-game.sh](<sdcard/ports/mm6/scripts/run-game.sh>) to a temporary console path, verified its SHA256, ran remote `bash -n`, backed up the previous port-owned script, and atomically installed the new script. Remote SHA256 matches local: `838c9b99f28ad1805d4f6a4f0fef3317796d9e5d21d870ae34f3675596b6d9ca`.
+- Rollback copy is outside gamedata: `/roms2/ports/mm6/run-game.sh.rollback.20261028-133505`, SHA256 `63037ef0abbca8d4be0bbda7d07c897995135dd61b1115d39a1ae3ff21ecc585`. No game was launched or stopped by the agent.
+- Console `/roms2/ports/mm6/gamedata`, `gamedata/Saves`, and `gamedata/saves` metadata (type, size, mtime, inode) matched before/after. No gamedata or saves were modified. No Git operation.
+- Deployed script includes identity-aware session selection and Z/X/x leader recovery, plus the previously prepared audio setup checks/mixer restoration/hash logging. The hardened `freeze-watch.sh` was **not** deployed in this operation.
+- User-only test pending: launch manually, select AUDIO ON, play/menu/load until behavior is clear, and exit normally. If it freezes, leave it briefly for evidence, then report exact location and whether sound continues; do not use FN+SELECT unless recovery is needed. If it crashes/returns to ES, provide new `logs/events.log`, `log.txt`, and `freeze-watch.log` observations without copying saves.
+
+## 2026-10-28 — Implemented local dead-leader recovery; corrected bridge-exception interpretation
+
+- **Request:** User approved implementation after frozen-session diagnosis. Local-only work; no SSH, game launch/termination, deployment, Git operation, original-install or console gamedata/save changes this turn.
+- [run-game.sh](<sdcard/ports/mm6/scripts/run-game.sh#L248-L301>) now discovers MM6 only within the launched explorer process group/session, records PID/starttime/PGID/SID, revalidates emergency-exit identity, and monitors identity plus leader state instead of only kill-0. Z/X/x, disappearance, changed identity and unreadable identity have distinct logged reasons. Stopped/live threads are not treated as dead. Dead/unverifiable leaders exit nonzero via existing prefix/session cleanup; no new broad kill or live-stall auto-kill. Recovery does NOT fix the initiating AUDIO ON exception.
+- Added [synthetic lifecycle tests](<tests/test_game_lifecycle.py>): dead leader with workers, PID reuse/foreign session, malformed stat, parentheses in comm, stopped live leader, gone/unreadable identity, and monitor entry into cleanup preserving failure status. No launcher or actual cleanup/runtime execution in these tests.
+- Source investigation found production artifact attribution in PD2 manifest: SHA5870bf87... size27311020, Pi-Apps-Coders Debian 0.3.9+20250213T063429.fa59e74. Local preserved source includes experimental modifications; upstream relevant fa59e748 mechanisms were checked instead, not assumed binary-identical.
+- **Important correction:** Reported 4014074A is final byte of bridge target metadata, NOT bridge INT3. Upstream bridge dispatch saves guest EIP at +B=4014074B before native wrapper. Verified Wine8 trap_handler subtracts one for trap3 breakpoint ExceptionAddress, so saved EIP +B can explain reported +A without executing metadata. This makes blanket XCheckIfEvent/INT3 patch unjustified. See [source analysis and cited upstream code](<docs/BOX86-EXCEPTION-ANALYSIS.md>).
+- Next diagnostic must distinguish original host versus synthetic SIGTRAP, si_code/address, guest EFLAGS/TF, EIP/ESP and callback context at first relevant exception, before the leader dies. No proof yet that trap-flag misclassification or a callback defect caused the captured session. No runtime/binary/manifest change made; no unsafe trap suppression, Pulse or mutex-shim retry.
+- **Validation:** Full offline suite 44 tests: 43 passed, one skipped (Git Bash lacks real symlinks); dedicated layout 6/6 passed; runtime verifier 10 artifacts ready. Included Bash/Python syntax, JSON/XML, pins/allowlist. Full suite needed approved unconfined execution after sandbox pipe/fixture restrictions; focused lifecycle suite passed 10 tests before monitor-integration test added.
+- **Pending:** Explicit deployment authorization and user-only tests. Exact source `C:\src\r36s-port-mm6\sdcard\ports\mm6\scripts\run-game.sh` -> `/roms2/ports/mm6/scripts/run-game.sh`, only after user exit; previously prepared watcher changes still not deployed. Future partial crash should return through cleanup with `game_exit reason=leader_dead`; that is recovery, not AUDIO ON stability success. Further live exception capture needs a specific diagnostic arrangement/authorization, not another generic post-freeze backtrace.
+
+## 2026-10-28 12:12 UTC — Authorized frozen-session inspection: exception, zombie leader, live audio workers
+
+- User provided a newly frozen AUDIO ON session after targeted-debugger request. [Historical capture and diagnosis](<docs/diagnostics/2026-10-28-audio-on-freeze/session-61863-debugger.md>) records PID 61863, starttime 572122, PGID/SID 61715, audio=alsa, overlay=3. Before agent attachment, main Linux thread was already Z while 11 workers survived. Log: `Unhandled exception 0x80000003 ... address 4014074A`, followed by library cleanup and disabled winedbg.
+- Brief bounded GDB attaches to live TIDs 62000 and 62043 validated leader starttime/Tgid/no existing tracer. No target calls, memory/register writes, breakpoints, process termination, game launch, deployment, Git or asset/save changes. Explicit detach succeeded; independent final check showed TracerPid=0 for every thread and no GDB process. SSH footer EOF/CR errors occurred after successful detach, not target faults.
+- Dynamic symbol inspection in both samples found `mutex_prot`, `mutex_blocks`, `mutex_dynarec_prot` **unlocked** (lock/count/owner/nusers=0, kind=2). Do not diagnose this session as currently abandoned protection mutex; an earlier transient fault is not excluded.
+- Read bridge bytes at 0x40140740: `cc 53 43 4c 01 98 62 28 08 9b 62 c3`. Wrapper 0x6298014c resolves `iFEpppp`, target 0x629b0828 resolves `my_XCheckIfEvent`. Exception address lies within that Box86 bridge. This narrows investigation to bridge/callback/trap context, but does not prove X11 or audio driver is the initiating cause. Main-thread context is already gone; surviving-thread JIT unwinding remains limited.
+- Confirmed launcher lifecycle gap: `kill -0` continues succeeding for zombie leader with live workers, preventing normal cleanup and leaving frozen display/audio. Next local fix should detect Z/X plus PID/starttime and log abnormal termination before exact-session cleanup; this is recovery, NOT the initiating freeze fix.
+- Loaded runtime hash still production 5870bf87c450...; deployed scripts still old hashes 63037ef0... / dc99d8c0.... Prepared local safeguards NOT deployed. Current capture differs from earlier PID134779 live-main stall. Preserve both cases, no Pulse/mutex-shim/asset retry.
+- Validation: observational identity/hash checks and two debugger captures only; no code changed/tests run this turn. Next root-cause step needs exact-build XCheckIfEvent bridge/SIGTRAP analysis and bounded exception-boundary guest context in a future user-launched run. Current session left running; termination requires user action or explicit request.
+
+## 2026-10-28 — AUDIO ON freeze plan approved; local diagnostic milestone (not deployed)
+
+- **User result:** AUDIO OFF worked normally. AUDIO ON freezes inconsistently in main menu, loading, or gameplay; current freeze is main menu. Do not repeat the OFF comparison as if its result were unknown.
+- **Read-only evidence:** MM6 PID 134779, audio=alsa, overlay=3, two WineALSA timers/playback descriptors; main-thread ticks stop while timers progress. About 274 MiB available, game VmSwap=0. RK817 is card0. ALSA zero appl_ptr/negative delay require healthy dmix comparison, not causal proof. Existing watchdog independently attached GDB at 09:46:47; agent only read incomplete ARM/JIT traces. Compositor ptrace was denied despite rc=0. No current lock cycle/owner is proven.
+- Preserved [historical evidence](<docs/diagnostics/2026-10-28-audio-on-freeze/existing-evidence.txt>). Loaded Box86 matches production SHA256 5870bf87c45051b1eb98f461a81de88f7c3c88e399e9810c093179d91a2fd013; build ID 27f2d0f0aca2abec0c17e3dff737a6961db25341. Do not substitute an old patched runtime/historical addresses without current evidence.
+- User approved the [detailed repair plan](<docs/MM6-AUDIO-FREEZE-PLAN.md>): preserve evidence, improve passive bounded diagnostics/config verification, obtain useful thread waits, then minimally repair only the evidenced fault. No deployment/live attachment/game launch implied.
+- Local [run-game.sh](<sdcard/ports/mm6/scripts/run-game.sh>): reject unsupported audio modes; capture/restore raw Playback Volume channels for ON/OFF, skip writes if capture fails, apply volume only after cleanup trap; mandatory selected registry import plus bounded named-value verification before registry_ready; SHA256 staged renderer/audio/config after copies. Runtime/graphics/audio architecture and game data/save staging unchanged.
+- Local [freeze-watch.sh](<sdcard/ports/mm6/scripts/freeze-watch.sh>): passive default, profile-correct labels, PID/starttime checks, session-only GDB opt-in, no compositor attach/SIGCONT/screenshots; lightweight existing presentation metadata/CPU sampling; managed bundles capped at 3 x <=3 MiB, watchdog log/rollover 2 MiB each. Old flat dumps preserved. Overlay OFF has CPU-idle/manual snapshots but no frame-stall detection. Presentation progress is not UI responsiveness proof.
+- Added [audio setup tests](<tests/test_audio_setup.py>) and [watcher tests](<tests/test_freeze_watch.py>); [overlay tests](<tests/test_overlay_tracker.py>) no longer create payload bytecode. Final static/synthetic validation: 33 tests, 32 passed, one skipped (Git Bash does not create real symlinks); dedicated layout 6/6 passed; runtime verifier 10 artifacts ready. Bash/Python syntax and JSON/XML/allowlist included. Registry tests stub Linux RLIMIT_FSIZE, unsupported by Git Bash. Exact loaded runtime identity known, but source/build correspondence and current lock state remain unproven; next gate is separately authorized targeted ARM register/wait/symbol capture, not another generic incomplete backtrace. No Wine/Box86/game execution, Git operation, deployment, or console mutation by agent.
+- Windows permission repair explicitly approved: workspace/docs/diagnostics user full-control entries verified, contents/owners unchanged. Confined shell writes still failed; approved one-shot unconfined evidence/test operations used. [Recovery report](<C:/src/mm6-permission-recovery/acl-report-a01e0ea240d94f4b8dccfc7259cd7cdd.jsonl>) records undo commands. Not a console change.
+- **Next gate:** usable current main/audio-thread wait/lock evidence with exact symbols, separately authorized intrusive capture if needed. No speculative Box86 patch. Do not retry Pulse, mutex-memory-clearing shims, musicflag=0, too-small DSOAL sources, or DSOAL/builtin A/B as the writable-new.lod Load-crash fix. User-only AUDIO ON stability/performance tests pending after authorized deployment.
+
+## 2026-10-28 — Killed hung AUDIO ON session; deployed FN+SELECT emergency exit
+
+- User explicitly requested termination because the AUDIO ON session was unresponsive. Read-only process-tree inspection identified MM6 PID `81693` in the exact process group `81526` with `start.exe`/Wine explorer; sent `SIGTERM` only to that group. MM6 disappeared within 100 ms, the launcher logged `game_exit elapsed=855` and `session_cleanup rc=0`, and no broad process-name kill was used.
+- Implemented the session-local kill shortcut in [`sdcard/ports/mm6/scripts/osk.py`](sdcard/ports/mm6/scripts/osk.py): FN+SELECT validates a `0600` identity file, `/proc` command name, process group, session, and start time before sending `SIGTERM`; it sends `SIGKILL` only to the same validated process group after a 2.5-second grace period. Ordinary SELECT cannot trigger it.
+- Updated [`sdcard/ports/mm6/scripts/run-game.sh`](sdcard/ports/mm6/scripts/run-game.sh) to write/remove the per-session identity file after MM6 detection and during cleanup. Documented the unmapped emergency combo in [`sdcard/ports/mm6/controls.gptk`](sdcard/ports/mm6/controls.gptk).
+- Local validation passed 12/12 tests; runtime-manifest verification passed with 10 artifacts. Deployed only `run-game.sh`, `osk.py`, and `controls.gptk` via hash-checked temporary uploads and atomic renames. Remote hashes matched; remote Bash/Python syntax checks passed; console `gamedata`, `Saves`, and `saves` metadata matched before/after; no MM6 process remains.
+- User-only test remains pending: launch MM6, hold FN and press SELECT once, and confirm that the current game session exits cleanly. Do not use the combo during the startup menu unless intentionally cancelling the game session.
+
 ## 2026-10-28 — User AUDIO ON hang; read-only evidence implicates WineALSA audio path
 
 - User launched the deployed audio-on profile and reported a hang while loading the save list. The agent did not launch, stop, attach to, or modify the game; inspection was read-only over SSH while the session remained active.

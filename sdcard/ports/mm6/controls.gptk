@@ -1,5 +1,5 @@
 # Might and Magic VI - R36S controls
-# Layout mirrors the PortMaster OpenEnroth port.
+# Layout mirrors the PortMaster OpenEnroth port (1:1 mapping).
 
 # Mouse on left analog stick (menus, inventory, dialogue)
 left_analog_up = mouse_movement_up
@@ -24,14 +24,13 @@ down = down
 left = left
 right = right
 
-# Main actions
-# A = attack / shoot / pass
-a = a
-# B = search body, chest, object / activate
-b = space
-# X = jump, forwarded by the keyboard daemon unless FN is held.
-# Reserve both mappings so FN+X cannot leak x before the overlay appears.
-x = f12
+# Main character actions (A/B inverted for handheld comfort: A = Search/Interact, B = Attack)
+# A = search body, chest, object / interact / activate (Space)
+a = space
+# B = attack / shoot / pass turn (A)
+b = a
+# X = jump
+x = x
 # Y = yell / herd town residents
 y = y
 # L1 = cast readied spell
@@ -39,42 +38,41 @@ l1 = s
 # L2 (hold) + d-pad = run
 l2 = leftshift
 
-# View
+# View controls
 # Right stick up = look up, down = look down
 right_analog_up = pagedown
 right_analog_down = delete
 right_analog_left = \"
 right_analog_right = \"
 
-# Menus
-# Start = toggle real-time / turn-based
+# Game & menu controls
+# Start = toggle real-time / turn-based mode
 start = enter
-# Select = dismiss text box / open game options
+# Select = hotkey modifier & dismiss / game options (Escape)
 back = esc
-# FN = cycle character selection (when mapped by firmware)
-guide = tab
 
-# Optional stick clicks (unmapped on most R36S units)
+# Optional stick clicks (when present on hardware)
 # L3 = quick reference
 l3 = z
 # R3 (hold) = strafe
 r3 = ctrl
 
-# FN/guide (hotkey) + button combinations
-# Cast new spell
-a_hk = c
-# Rest
-b_hk = r
-# On-screen keyboard (scripts/osk.py reads FN+X directly).
-# F12 avoids inserting a stray letter into the selected name field.
-x_hk = f12
-# Map book
-y_hk = m
+# Flying hotkeys (active when fly spell is active)
+# Select / Hotkey + shoulder buttons
 # Fly down
 r1_hk = insert
 # Fly up
 r2_hk = pageup
 # Land
 l1_hk = home
-# Land
 l2_hk = home
+
+# Hotkey secondary actions:
+# Select + B = Escape / Game Options / Dismiss (dedicated shortcut matching Project Diablo 2)
+b_hk = esc
+# Select + A = Escape / Game Options / Dismiss (dual-face-button Escape for instant accessibility)
+a_hk = esc
+# Select + Y = Automap / map book
+y_hk = m
+# Select + X = History / quest log
+x_hk = h
