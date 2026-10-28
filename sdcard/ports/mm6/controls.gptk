@@ -1,0 +1,80 @@
+# Might and Magic VI - R36S controls
+# Layout mirrors the PortMaster OpenEnroth port.
+
+# Mouse on left analog stick (menus, inventory, dialogue)
+left_analog_up = mouse_movement_up
+left_analog_down = mouse_movement_down
+left_analog_left = mouse_movement_left
+left_analog_right = mouse_movement_right
+
+mouse_scale = 8192
+mouse_delay = 16
+dpad_mouse_step = 5
+deadzone_mode = scaled_radial
+deadzone = 2000
+deadzone_scale = 5
+
+# Mouse buttons
+r1 = mouse_left
+r2 = mouse_right
+
+# Party movement and turning
+up = up
+down = down
+left = left
+right = right
+
+# Main actions
+# A = attack / shoot / pass
+a = a
+# B = search body, chest, object / activate
+b = space
+# X = jump, forwarded by the keyboard daemon unless FN is held.
+# Reserve both mappings so FN+X cannot leak x before the overlay appears.
+x = f12
+# Y = yell / herd town residents
+y = y
+# L1 = cast readied spell
+l1 = s
+# L2 (hold) + d-pad = run
+l2 = leftshift
+
+# View
+# Right stick up = look up, down = look down
+right_analog_up = pagedown
+right_analog_down = delete
+right_analog_left = \"
+right_analog_right = \"
+
+# Menus
+# Start = toggle real-time / turn-based
+start = enter
+# Select = dismiss text box / open game options
+back = esc
+# FN = cycle character selection (when mapped by firmware)
+guide = tab
+
+# Optional stick clicks (unmapped on most R36S units)
+# L3 = quick reference
+l3 = z
+# R3 (hold) = strafe
+r3 = ctrl
+
+# FN/guide (hotkey) + button combinations
+# Cast new spell
+a_hk = c
+# Rest
+b_hk = r
+# On-screen keyboard (scripts/osk.py reads FN+X directly).
+# F12 avoids inserting a stray letter into the selected name field.
+x_hk = f12
+# Map book
+y_hk = m
+# Fly down
+r1_hk = insert
+# Fly up
+r2_hk = pageup
+# Land
+l1_hk = home
+# Land
+l2_hk = home

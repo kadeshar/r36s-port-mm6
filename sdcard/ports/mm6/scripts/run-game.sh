@@ -1,0 +1,325 @@
+#!/bin/bash
+set -u
+ulimit -c 0
+export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${PATH:-}"
+
+# Log stdout and stderr — truncate to avoid multi-hundred-MB accumulation
+# Keep the old log for exactly one session rollover
+[[ -f "$MM6_PORT/log.txt" ]] && mv -f "$MM6_PORT/log.txt" "$MM6_PORT/log.txt.old"
+exec >> "$MM6_PORT/log.txt" 2>&1
+echo "=== MM6 Session Started: $(date) ==="
+
+export HOME="$MM6_HOME"
+export WINEPREFIX="$MM6_PREFIX"
+export WINEARCH=win32
+export WINEDEBUG=-all
+
+export MM6_AUDIO_MODE="${MM6_AUDIO_MODE:-disabled}"
+export MM6_FPS_MODE="${MM6_FPS_MODE:-0}"
+: "${MM6_GAME_DIR:?MM6_GAME_DIR not set}"
+: "${MM6_WORK:?MM6_WORK not set}"
+[[ -d "$MM6_GAME_DIR" && ! -L "$MM6_GAME_DIR" ]] || { echo '[MM6] Invalid read-only game data mount'; exit 1; }
+[[ -d "$MM6_WORK" && ! -L "$MM6_WORK" && "$MM6_WORK" == /run/mm6-r36s-*/mm6-work ]] || { echo '[MM6] Invalid volatile work directory'; exit 1; }
+
+MM6_GAME_STAGE="$MM6_WORK/game"
+rm -rf -- "$MM6_GAME_STAGE" || { echo '[MM6] Cannot reset volatile game stage'; exit 1; }
+mkdir -m700 "$MM6_GAME_STAGE" || { echo '[MM6] Cannot create volatile game stage'; exit 1; }
+shopt -s dotglob nullglob
+for entry in "$MM6_GAME_DIR"/*; do
+  name=${entry##*/}
+  case "$name" in
+    ddraw.dll|ddraw.ini|dsound.dll|dsoal-aldrv.dll|openal.ini|pd2-present.jsonl|present.jsonl) continue ;;
+    data)
+      [[ -d "$entry" && ! -L "$entry" ]] || { echo '[MM6] Invalid imported data directory'; exit 1; }
+      mkdir -m700 "$MM6_GAME_STAGE/data" || { echo '[MM6] Cannot create volatile data directory'; exit 1; }
+      for data_entry in "$entry"/*; do
+        data_name=${data_entry##*/}
+        [[ -L "$data_entry" ]] && { echo "[MM6] Refusing symlink in imported data: $data_name"; exit 1; }
+        if [[ "$data_name" == "new.lod" ]]; then
+          cp -f "$data_entry" "$MM6_WORK/new.lod" || { echo '[MM6] Cannot stage writable data/new.lod'; exit 1; }
+          chmod 600 "$MM6_WORK/new.lod" || exit 1
+          ln -s -- "$MM6_WORK/new.lod" "$MM6_GAME_STAGE/data/new.lod" || exit 1
+        else
+          ln -s -- "$data_entry" "$MM6_GAME_STAGE/data/$data_name" || exit 1
+        fi
+      done
+      if [[ ! -e "$MM6_GAME_STAGE/data/new.lod" ]]; then
+        : > "$MM6_WORK/new.lod" || { echo '[MM6] Cannot create volatile data/new.lod'; exit 1; }
+        chmod 600 "$MM6_WORK/new.lod" || exit 1
+        ln -s -- "$MM6_WORK/new.lod" "$MM6_GAME_STAGE/data/new.lod" || exit 1
+      fi
+      continue
+      ;;
+  esac
+  [[ -L "$entry" ]] && { echo "[MM6] Refusing symlink in imported game data: $name"; exit 1; }
+  ln -s -- "$entry" "$MM6_GAME_STAGE/$name" || { echo "[MM6] Cannot stage game asset: $name"; exit 1; }
+done
+shopt -u dotglob nullglob
+if [[ ! -e "$MM6_GAME_STAGE/Saves" && ! -e "$MM6_GAME_STAGE/saves" ]]; then
+  mkdir -p "$MM6_STATE/saves" || { echo '[MM6] Cannot create state save directory'; exit 1; }
+  ln -s -- "$MM6_STATE/saves" "$MM6_GAME_STAGE/Saves" || { echo '[MM6] Cannot stage state save directory'; exit 1; }
+fi
+
+MM6_EVENT_LOG="$MM6_PORT/logs/events.log"
+mkdir -p "$MM6_PORT/logs"
+mm6_event() {
+  local size
+  size=$(stat -c %s "$MM6_EVENT_LOG" 2>/dev/null || echo 0)
+  if (( size > 1048576 )); then mv -f "$MM6_EVENT_LOG" "$MM6_EVENT_LOG.old" 2>/dev/null || true; fi
+  printf '[%s] %s\n' "$(date -u +'%Y-%m-%dT%H:%M:%SZ')" "$*" >> "$MM6_EVENT_LOG"
+}
+mm6_event "session_start pid=$$ audio=$MM6_AUDIO_MODE overlay=$MM6_FPS_MODE data_ro=1 stage=$MM6_GAME_STAGE"
+if [[ -L "$MM6_GAME_STAGE/data/new.lod" ]]; then
+  mm6_event 'staged_writable_data_new_lod=1'
+else
+  mm6_event 'staged_writable_data_new_lod=0'
+fi
+
+if [[ ! -x "$MM6_BOX" ]]; then
+  echo "[MM6] Missing launcher-selected box86: $MM6_BOX"
+  exit 1
+fi
+
+export BOX86_LOG=0
+export BOX86_NORCFILES=1
+export BOX86_TRACE=0
+export BOX86_SDL2_JGUID=1
+export BOX86_ALLOWMISSINGLIBS=1
+export BOX86_DLSYM_ERROR=1
+export BOX86_DYNAREC=1
+export BOX86_DYNAREC_BIGBLOCK=2
+export BOX86_DYNAREC_SAFEFLAGS=1
+export BOX86_DYNAREC_STRONGMEM=0
+export BOX86_DYNAREC_CALLRET=0
+
+export SDL_AUDIODRIVER=dummy
+export ALSOFT_DRIVERS=winmm
+export ALSOFT_CONF='C:\MM6\openal.ini'
+export SDL_GAMECONTROLLERCONFIG="${MM6_CONTROLLER_CONFIG:-}"
+export SDL_VIDEODRIVER=x11
+export DISPLAY=:0
+export FONTCONFIG_FILE="${MM6_WESTON:-}/fonts/fonts.conf"
+export ALSA_CONFIG_PATH="$MM6_PORT/asound.conf"
+
+preload_items=()
+if [[ -n "${MM6_NATIVE_PRELOAD:-}" ]]; then
+  preload_items+=("$MM6_NATIVE_PRELOAD")
+fi
+preload_str=""
+if [[ ${#preload_items[@]} -gt 0 ]]; then
+  preload_str=$(IFS=:; echo "${preload_items[*]}")
+fi
+
+box_env=(env ALSA_CONFIG_PATH="$MM6_PORT/asound.conf" LD_LIBRARY_PATH="$MM6_PORT/compat/alsa-legacy-armhf:${MM6_NATIVE_LIBS:-}" ${preload_str:+LD_PRELOAD="$preload_str"}
+ CRUSTY_LIBSDL="${MM6_CRUSTY_SDL:-}" CRUSTY_LIBEGL="${MM6_CRUSTY_EGL:-}" CRUSTY_LIBGBM="${MM6_CRUSTY_GBM:-}" CRUSTY_LIBDRM="${MM6_CRUSTY_DRM:-}")
+
+# Wine DLL overrides: native ddraw; audio OFF uses Wine builtin DirectSound with all
+# Wine audio drivers disabled, while audio ON uses the native DSOAL/WinMM path.
+orig_volume=""
+if [[ "$MM6_AUDIO_MODE" == "disabled" ]]; then
+  echo "[MM6] Audio mode: OFF (silent builtin DirectSound, DSOAL/ALSA disabled, smooth 30 FPS)"
+  export WINEDLLOVERRIDES='ddraw=n,b;winegstreamer=;winemenubuilder=;mscoree=;mshtml=;winealsa.drv=;winepulse.drv=;wineoss.drv=;dsound=b;dsoal-aldrv='
+  cat << 'EOF' > "$MM6_GAME_STAGE/openal.ini"
+[general]
+drivers=winmm
+gain=0.0
+hrtf=false
+resampler=linear
+rt-prio=0
+EOF
+  orig_volume=$(amixer sget 'Playback' 2>/dev/null | awk -F'[][]' '/Front Left/{print $2}' || true)
+  amixer sset 'Playback' 0 >/dev/null 2>&1 || true
+else
+  echo "[MM6] Audio mode: ON (DirectSound via WinMM / ALSA dmix, matching kopia baseline)"
+  export WINEDLLOVERRIDES='ddraw=n,b;winegstreamer=;winemenubuilder=;mscoree=;mshtml=;winepulse.drv=;wineoss.drv=;dsound=n;dsoal-aldrv=n'
+  cat << 'EOF' > "$MM6_GAME_STAGE/openal.ini"
+[general]
+drivers=winmm
+gain=1.0
+hrtf=false
+resampler=linear
+rt-prio=0
+EOF
+  amixer sset 'Playback' 40% >/dev/null 2>&1 || true
+fi
+[[ -s "$MM6_GAME_STAGE/openal.ini" ]] || { echo '[MM6] Audio configuration staging failed'; exit 1; }
+mm6_event "audio_config mode=$MM6_AUDIO_MODE alsa_config=$MM6_PORT/asound.conf"
+
+# Session header for post-mortem analysis (must run after all exports).
+(
+echo "[MM6] args=$* pid=$$ user=$(id -un) display=${DISPLAY:-unset} xauth=${XAUTHORITY:-unset}"
+echo "[MM6] audio_mode=$MM6_AUDIO_MODE fps_mode=$MM6_FPS_MODE"
+echo "[MM6] mem: $(awk '/^MemTotal:|^MemAvailable:/{gsub(/:/,"",$1); printf "%s=%skB ", $1, $2}' /proc/meminfo)"
+echo "[MM6] emulationstation: $(pgrep -c emulationstation 2>/dev/null || true) proc(s)"
+for f in "$MM6_GAME_DIR/MM6.exe" "$MM6_GAME_DIR/MSS32.dll" "$MM6_GAME_DIR/MSS32A.dll" \
+         "$MM6_GAME_DIR/audiere.dll" "$MM6_GAME_DIR/Sounds/Audio.snd" \
+         "$MM6_GAME_STAGE/ddraw.dll" "$MM6_GAME_STAGE/ddraw.ini" "$MM6_GAME_STAGE/dsound.dll" \
+         "$MM6_GAME_STAGE/dsoal-aldrv.dll" "$MM6_GAME_STAGE/openal.ini" "$MM6_PORT/settings.reg"; do
+  [[ -f "$f" ]] && echo "[MM6] md5 $(basename "$f") $(md5sum "$f" | cut -d' ' -f1)"
+done
+sound_mp3_count=0
+if [[ -d "$MM6_GAME_DIR/Sounds" && ! -L "$MM6_GAME_DIR/Sounds" ]]; then
+  shopt -s nullglob
+  for sound_file in "$MM6_GAME_DIR/Sounds"/*.mp3; do
+    [[ -f "$sound_file" ]] && ((sound_mp3_count+=1))
+  done
+  shopt -u nullglob
+fi
+asset_state() { [[ -f "$1" ]] && printf present || printf missing; }
+echo "[MM6] audio_assets mss32=$(asset_state "$MM6_GAME_DIR/MSS32.dll") mss32a=$(asset_state "$MM6_GAME_DIR/MSS32A.dll") audiere=$(asset_state "$MM6_GAME_DIR/audiere.dll") audio_snd=$(asset_state "$MM6_GAME_DIR/Sounds/Audio.snd") sounds_dir=$( [[ -d "$MM6_GAME_DIR/Sounds" && ! -L "$MM6_GAME_DIR/Sounds" ]] && printf present || printf missing ) mp3_count=$sound_mp3_count"
+mm6_event "audio_assets mss32=$(asset_state "$MM6_GAME_DIR/MSS32.dll") mss32a=$(asset_state "$MM6_GAME_DIR/MSS32A.dll") audiere=$(asset_state "$MM6_GAME_DIR/audiere.dll") audio_snd=$(asset_state "$MM6_GAME_DIR/Sounds/Audio.snd") sounds_dir=$( [[ -d "$MM6_GAME_DIR/Sounds" && ! -L "$MM6_GAME_DIR/Sounds" ]] && printf present || printf missing ) mp3_count=$sound_mp3_count"
+echo "[MM6] overrides=${WINEDLLOVERRIDES:-unset}"
+echo "[MM6] box86=$MM6_BOX md5=$(md5sum "$MM6_BOX" | cut -d' ' -f1)"
+echo "[MM6] box86 dynarec: BIGBLOCK=${BOX86_DYNAREC_BIGBLOCK:-} SAFEFLAGS=${BOX86_DYNAREC_SAFEFLAGS:-}"
+) || echo "[MM6] header generation failed"
+
+# Prepare game link in Wine drive_c
+mkdir -p "$MM6_PREFIX/drive_c" "$MM6_PREFIX/dosdevices" || { echo '[MM6] Cannot prepare Wine prefix links'; exit 1; }
+ln -sfn ../drive_c "$MM6_PREFIX/dosdevices/c:" || exit 1
+ln -sfn / "$MM6_PREFIX/dosdevices/z:" || exit 1
+rm -f "$MM6_PREFIX/dosdevices/s:" || exit 1
+rm -f "$MM6_PREFIX/drive_c/MM6" || exit 1
+ln -sf "$MM6_GAME_STAGE" "$MM6_PREFIX/drive_c/MM6" || exit 1
+
+# Stage compatibility files in volatile work; imported gamedata remains read-only.
+rm -f "$MM6_GAME_STAGE/pd2-present.jsonl" "$MM6_WORK/pd2-present.jsonl" 2>/dev/null || true
+if [[ "${MM6_FPS_MODE:-0}" =~ ^[1-4]$ && -f "$MM6_PORT/compat/present-renderer/ddraw.dll" ]]; then
+  echo "[MM6] Enabling performance overlay renderer level=$MM6_FPS_MODE (compat/present-renderer/ddraw.dll)"
+  cp -f "$MM6_PORT/compat/present-renderer/ddraw.dll" "$MM6_GAME_STAGE/ddraw.dll" || exit 1
+elif [[ "${MM6_FPS_MODE:-0}" == "1" && -f "$MM6_PORT/compat/fps-renderer/ddraw.dll" ]]; then
+  echo "[MM6] Fallback FPS counter (compat/fps-renderer/ddraw.dll)"
+  cp -f "$MM6_PORT/compat/fps-renderer/ddraw.dll" "$MM6_GAME_STAGE/ddraw.dll" || exit 1
+else
+  echo "[MM6] Standard clean renderer (compat/ddraw.dll)"
+  cp -f "$MM6_PORT/compat/ddraw.dll" "$MM6_GAME_STAGE/ddraw.dll" || exit 1
+fi
+cp -f "$MM6_PORT/ddraw.ini" "$MM6_GAME_STAGE/ddraw.ini" || exit 1
+if [[ "$MM6_AUDIO_MODE" == "disabled" ]]; then
+  rm -f "$MM6_GAME_STAGE/dsound.dll" "$MM6_GAME_STAGE/dsoal-aldrv.dll" || exit 1
+  mm6_event 'audio_backend=builtin_dsound'
+else
+  cp -f "$MM6_PORT/compat/dsoal/dsound.dll" "$MM6_GAME_STAGE/dsound.dll" || exit 1
+  cp -f "$MM6_PORT/compat/dsoal/dsoal-aldrv.dll" "$MM6_GAME_STAGE/dsoal-aldrv.dll" || exit 1
+  mm6_event 'audio_backend=dsoal_winmm'
+fi
+cp -f "$MM6_GAME_STAGE/openal.ini" "$MM6_PREFIX/drive_c/MM6/openal.ini" 2>/dev/null || true
+mm6_event "renderer_selected overlay=$MM6_FPS_MODE stage=$MM6_GAME_STAGE"
+
+# Install cleanup before starting input helpers or registry processes.
+explorer_pid=
+watch_pid=
+osk_pid=
+gptk_pid=
+overlay_pid=
+stop_child() {
+  local pid=${1:-}
+  [[ "$pid" =~ ^[0-9]+$ && "$pid" -gt 1 ]] || return 0
+  kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
+  for ((i=0; i<60; i++)); do kill -0 "$pid" 2>/dev/null || return 0; sleep 0.1; done
+  kill -KILL -- "-$pid" 2>/dev/null || kill -KILL "$pid" 2>/dev/null || true
+}
+cleanup_game() {
+  local rc=$?
+  trap - EXIT INT TERM
+  echo "[MM6] cleanup rc=$rc at $(date)"
+  mm6_event "session_cleanup rc=$rc"
+  [[ -n "${orig_volume:-}" ]] && amixer sset 'Playback' "$orig_volume" >/dev/null 2>&1 || true
+  stop_child "${overlay_pid:-}"
+  stop_child "${watch_pid:-}"
+  stop_child "${osk_pid:-}"
+  stop_child "${gptk_pid:-}"
+  "${box_env[@]}" "$MM6_BOX" "$MM6_WINE/bin/wineserver" -k 2>/dev/null || true
+  stop_child "${explorer_pid:-}"
+  rm -f "$MM6_GAME_STAGE/pd2-present.jsonl" "$MM6_WORK/pd2-present.jsonl" 2>/dev/null || true
+  echo "=== MM6 Session Finished: $(date) ==="
+  exit "$rc"
+}
+trap cleanup_game EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+# Start gptokeyb early so virtual controller is ready before game window appears
+if [[ -n "${MM6_GPTOKEYB:-}" && -f "$MM6_PORT/controls.gptk" ]]; then
+  echo "Starting gptokeyb..."
+  read -r -a mapper <<< "$MM6_GPTOKEYB"
+  kill_pattern="run-game[.]sh"
+  # CRITICAL: PCKILLMODE must be N so Esc in-game does NOT abort the game!
+  # FN/guide is the hotkey modifier (OpenEnroth layout: hotkey + shoulder = fly).
+  export HOTKEY=guide TEXTINPUTINTERACTIVE=N TEXTINPUTNOAUTOCAPITALS=Y PCKILLMODE=N
+  export SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1
+  setsid "${mapper[@]}" "$kill_pattern" -c "$MM6_PORT/controls.gptk" &
+  gptk_pid=$!
+  echo "gptokeyb PID: $gptk_pid"
+fi
+
+# Apply Wine registry settings via fast consolidated regedit calls
+echo "Applying Wine registry settings..."
+"${box_env[@]}" "$MM6_BOX" "$MM6_WINE/bin/wine" regedit.exe /s "$MM6_PORT/settings.reg" || {
+  echo '[MM6] Base registry setup failed; refusing to launch'
+  mm6_event 'registry_setup_failed'
+  exit 1
+}
+mm6_event 'registry_ready'
+if [[ "$MM6_AUDIO_MODE" == "disabled" && -f "$MM6_PORT/settings-audio-off.reg" ]]; then
+  "${box_env[@]}" "$MM6_BOX" "$MM6_WINE/bin/wine" regedit.exe /s "$MM6_PORT/settings-audio-off.reg" 2>/dev/null || true
+elif [[ -f "$MM6_PORT/settings-audio-on.reg" ]]; then
+  "${box_env[@]}" "$MM6_BOX" "$MM6_WINE/bin/wine" regedit.exe /s "$MM6_PORT/settings-audio-on.reg" 2>/dev/null || true
+fi
+"${box_env[@]}" "$MM6_BOX" "$MM6_WINE/bin/wine" reg.exe delete 'HKLM\Software\Microsoft\Windows NT\CurrentVersion\AeDebug' /f 2>/dev/null || true
+
+# Visual name input (direct evdev + X11); daemon holds a per-session lock.
+if command -v python3 >/dev/null 2>&1 && [[ -f "$MM6_PORT/scripts/osk.py" ]]; then
+  setsid python3 -B "$MM6_PORT/scripts/osk.py" --daemon &
+  osk_pid=$!
+  echo "[MM6] keyboard daemon pid=$osk_pid hotkey=FN+X log=$MM6_PORT/osk.log"
+fi
+
+# Launch MM6
+echo "Launching MM6.exe from volatile staged tree..."
+mm6_event "game_launch stage=$MM6_GAME_STAGE"
+cd "$MM6_GAME_STAGE"
+setsid "${box_env[@]}" "$MM6_BOX" "$MM6_WINE/bin/wine" explorer.exe /desktop=MM6,640x480 "C:\MM6\MM6.exe" -nomovie &
+explorer_pid=$!
+echo "Explorer PID: $explorer_pid"
+
+# Monitor MM6.exe lifecycle so exit/crash returns cleanly to EmulationStation.
+# IMPORTANT: match the real MM6.exe process by comm, not cmdline: the cmdlines
+# of start.exe/explorer.exe also contain "C:\MM6\MM6.exe" and would be picked.
+mm6_pid=
+for ((i=0; i<300; i++)); do
+  mm6_pid=$(pgrep -x "MM6.exe" 2>/dev/null | head -1 || true)
+  [[ -n "$mm6_pid" ]] && break
+  sleep 0.2
+done
+echo "[MM6] detect: mm6_pid=${mm6_pid:-none} explorer_pid=$explorer_pid"
+
+if [[ -n "$mm6_pid" ]]; then
+  echo "Monitoring MM6.exe (PID: $mm6_pid)..."
+  if [[ "${MM6_FPS_MODE:-0}" =~ ^[1-4]$ && -f "$MM6_PORT/scripts/overlay/performance_overlay.py" ]]; then
+    echo "[MM6] Starting performance overlay level=$MM6_FPS_MODE for PID $mm6_pid..."
+    setsid python3 -B "$MM6_PORT/scripts/overlay/performance_overlay.py" --level "$MM6_FPS_MODE" --pid "$mm6_pid" --work "$MM6_WORK" &
+    overlay_pid=$!
+    echo "[MM6] Performance overlay PID: $overlay_pid"
+  fi
+  chmod +x "$MM6_PORT/scripts/freeze-watch.sh" 2>/dev/null || true
+  setsid bash "$MM6_PORT/scripts/freeze-watch.sh" "$mm6_pid" >/dev/null 2>&1 &
+  watch_pid=$!
+  echo "[MM6] freeze watchdog pid=$watch_pid log=$MM6_PORT/freeze-watch.log"
+  started=$(date +%s)
+  while kill -0 "$mm6_pid" 2>/dev/null; do
+    sleep 0.5
+  done
+  echo "[MM6] MM6.exe ended after $(( $(date +%s) - started ))s; exiting"
+  mm6_event "game_exit elapsed=$(( $(date +%s) - started ))"
+else
+  echo "MM6 child PID not found; waiting on explorer PID: $explorer_pid"
+  if [[ "${MM6_FPS_MODE:-0}" =~ ^[1-4]$ && -f "$MM6_PORT/scripts/overlay/performance_overlay.py" ]]; then
+    echo "[MM6] Starting performance overlay level=$MM6_FPS_MODE for explorer PID $explorer_pid..."
+    setsid python3 -B "$MM6_PORT/scripts/overlay/performance_overlay.py" --level "$MM6_FPS_MODE" --pid "$explorer_pid" --work "$MM6_WORK" &
+    overlay_pid=$!
+    echo "[MM6] Performance overlay PID: $overlay_pid"
+  fi
+  wait "$explorer_pid"
+fi
+
+exit 0

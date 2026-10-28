@@ -1,0 +1,150 @@
+148894|Call to dlsym(0x7, "FT_Property_Set")0x400d01e0
+Call to dlopen("libfontconfig.so.1"/0x6060cfa5, 2) from 0x605a1191(/home/ark/.local/share/pd2-r36s/runtime-d77d023bd904/wine-8.0-x86/lib/wine/i386-unix/win32u.so/init_freetype_lib + 1249)
+dlopen: New handle 0x8 (libfontconfig.so.1), dlopened=1
+148894|Call to dlsym(0x8, "FcConfigSubstitute")0x400f0000
+148894|Call to dlsym(0x8, "FcDefaultSubstitute")0x400f0010
+148894|Call to dlsym(0x8, "FcFontList")0x400f0020
+148894|Call to dlsym(0x8, "FcFontMatch")0x400f0030
+148894|Call to dlsym(0x8, "FcFontSetDestroy")0x400f0040
+148894|Call to dlsym(0x8, "FcInit")0x400f0050
+148894|Call to dlsym(0x8, "FcPatternAddString")0x400f0060
+148894|Call to dlsym(0x8, "FcPatternCreate")0x400f0070
+148894|Call to dlsym(0x8, "FcPatternDestroy")0x400f0080
+148894|Call to dlsym(0x8, "FcPatternGetBool")0x400f0090
+148894|Call to dlsym(0x8, "FcPatternGetInteger")0x400f00a0
+148894|Call to dlsym(0x8, "FcPatternGetString")0x400f00b0
+148894|Call to dlsym(0x8, "FcConfigGetFontDirs")0x400f00c0
+148894|Call to dlsym(0x8, "FcConfigGetCurrent")0x400f00d0
+148894|Call to dlsym(0x8, "FcCacheCopySet")0x400f00e0
+148894|Call to dlsym(0x8, "FcCacheNumSubdir")0x400f00f0
+148894|Call to dlsym(0x8, "FcCacheSubdir")0x400f0100
+148894|Call to dlsym(0x8, "FcDirCacheRead")0x400f0110
+148894|Call to dlsym(0x8, "FcDirCacheUnload")0x400f0120
+148894|Call to dlsym(0x8, "FcStrListCreate")0x400f0130
+148894|Call to dlsym(0x8, "FcStrListDone")0x400f0140
+148894|Call to dlsym(0x8, "FcStrListNext")0x400f0150
+148894|Call to dlsym(0x8, "FcStrSetAdd")0x400f0160
+148894|Call to dlsym(0x8, "FcStrSetCreate")0x400f0170
+148894|Call to dlsym(0x8, "FcStrSetDestroy")0x400f0180
+148894|Call to dlsym(0x8, "FcStrSetMember")0x400f0190
+Call to dlopen("/home/ark/.local/share/pd2-r36s/runtime-d77d023bd904/wine-8.0-x86/lib/wine/i386-unix/winex11.so"/0x6395ec28, 2) from 0x6006ee4f(/home/ark/.local/share/pd2-r36s/runtime-d77d023bd904/wine-8.0-x86/bin/../lib/wine/i386-unix/ntdll.so/NtQueryVirtualMemory + 2463)
+dlopen: New handle 0x9 (/home/ark/.local/share/pd2-r36s/runtime-d77d023bd904/wine-8.0-x86/lib/wine/i386-unix/winex11.so), dlopened=1
+148894|Call to dlsym(0x9, "__wine_unix_call_funcs")0x6087dba0
+Call to dlopen("libX11.so.6"/0x6086d230, 102) from 0x6084c709(/home/ark/.local/share/pd2-r36s/runtime-d77d023bd904/wine-8.0-x86/lib/wine/i386-unix/winex11.so/x11drv_init + 41)
+dlopen: New handle 0xa (libX11.so.6), dlopened=0
+148894|Call to dlsym(0xa, "XGetEventData")0x401409e0
+148894|Call to dlsym(0xa, "XFreeEventData")0x401409f0
+Call to dlopen("libXext.so.6"/0x6086d270, 102) from 0x6084c75a(/home/ark/.local/share/pd2-r36s/runtime-d77d023bd904/wine-8.0-x86/lib/wine/i386-unix/winex11.so/x11drv_init + 122)
+dlopen: New handle 0xb (libXext.so.6), dlopened=0
+Call to dlopen("libXinerama.so.1"/0x6086e775, 2) from 0x608510c7(/home/ark/.local/share/pd2-r36s/runtime-d77d023bd904/wine-8.0-x86/lib/wine/i386-unix/winex11.so/xinerama_init + 903)
+dlopen: New handle 0xc (libXinerama.so.1), dlopened=1
+148894|Call to dlsym(0xc, "XineramaQueryExtension")0x40180000
+148894|Call to dlsym(0xc, "XineramaQueryScreens")0x40180010
+Call to dlopen("libXxf86vm.so.1"/0x6086ff2d, 2) from 0x6085cb27(/home/ark/.local/share/pd2-r36s/runtime-d77d023bd904/wine-8.0-x86/lib/wine/i386-unix/winex11.so/X11DRV_XF86VM_Init + 87)
+dlopen: New handle 0xd (libXxf86vm.so.1), dlopened=1
+148894|Call to dlsym(0xd, "XF86VidModeGetAllModeLines")0x401a0000
+148894|Call to dlsym(0xd, "XF86VidModeGetModeLine")0x401a0010
+148894|Call to dlsym(0xd, "XF86VidModeLockModeSwitch")0x401a0020
+148894|Call to dlsym(0xd, "XF86VidModeQueryExtension")0x401a0030
+148894|Call to dlsym(0xd, "XF86VidModeQueryVersion")0x401a0040
+148894|Call to dlsym(0xd, "XF86VidModeSetViewPort")0x401a0050
+148894|Call to dlsym(0xd, "XF86VidModeSwitchToMode")0x401a0060
+148894|Call to dlsym(0xd, "XF86VidModeGetGamma")0x401a0070
+148894|Call to dlsym(0xd, "XF86VidModeSetGamma")0x401a0080
+148894|Call to dlsym(0xd, "XF86VidModeGetGammaRamp")0x401a0090
+148894|Call to dlsym(0xd, "XF86VidModeGetGammaRampSize")0x401a00a0
+148894|Call to dlsym(0xd, "XF86VidModeSetGammaRamp")0x401a00b0
+Call to dlopen("libXrender.so.1"/0x6086e9ee, 102) from 0x60854bea(/home/ark/.local/share/pd2-r36s/runtime-d77d023bd904/wine-8.0-x86/lib/wine/i386-unix/winex11.so/X11DRV_XRandR_Init + 138)
+dlopen: New handle 0xe (libXrender.so.1), dlopened=1
+Call to dlopen("libXrandr.so.2"/0x6086e9fe, 2) from 0x60854c05(/home/ark/.local/share/pd2-r36s/runtime-d77d023bd904/wine-8.0-x86/lib/wine/i386-unix/winex11.so/X11DRV_XRandR_Init + 165)
+dlopen: New handle 0xf (libXrandr.so.2), dlopened=1
+148894|Call to dlsym(0xf, "XRRConfigCurrentConfiguration")0x401d0000
+148894|Call to dlsym(0xf, "XRRConfigCurrentRate")0x401d0010
+148894|Call to dlsym(0xf, "XRRFreeScreenConfigInfo")0x401d0020
+148894|Call to dlsym(0xf, "XRRGetScreenInfo")0x401d0030
+148894|Call to dlsym(0xf, "XRRQueryExtension")0x401d0040
+148894|Call to dlsym(0xf, "XRRQueryVersion")0x401d0050
+148894|Call to dlsym(0xf, "XRRRates")0x401d0060
+148894|Call to dlsym(0xf, "XRRSetScreenConfig")0x401d0070
+148894|Call to dlsym(0xf, "XRRSetScreenConfigAndRate")0x401d0080
+148894|Call to dlsym(0xf, "XRRSizes")0x401d0090
+148894|Call to dlsym(0xf, "XRRFreeCrtcInfo")0x401d00a0
+148894|Call to dlsym(0xf, "XRRFreeOutputInfo")0x401d00b0
+148894|Call to dlsym(0xf, "XRRFreeScreenResources")0x401d00c0
+148894|Call to dlsym(0xf, "XRRGetCrtcInfo")0x401d00d0
+148894|Call to dlsym(0xf, "XRRGetOutputInfo")0x401d00e0
+148894|Call to dlsym(0xf, "XRRGetOutputProperty")0x401d00f0
+148894|Call to dlsym(0xf, "XRRGetScreenResources")0x401d0100
+148894|Call to dlsym(0xf, "XRRGetScreenResourcesCurrent")0x401d0110
+148894|Call to dlsym(0xf, "XRRGetScreenSizeRange")0x401d0120
+148894|Call to dlsym(0xf, "XRRSetCrtcConfig")0x401d0130
+148894|Call to dlsym(0xf, "XRRSetScreenSize")0x401d0140
+148894|Call to dlsym(0xf, "XRRSelectInput")0x401d0150
+148894|Call to dlsym(0xf, "XRRGetOutputPrimary")0x401d0160
+148894|Call to dlsym(0xf, "XRRGetProviderResources")0x401d0170
+148894|Call to dlsym(0xf, "XRRFreeProviderResources")0x401d0180
+148894|Call to dlsym(0xf, "XRRGetProviderInfo")0x401d0190
+148894|Call to dlsym(0xf, "XRRFreeProviderInfo")0x401d01a0
+Call to dlopen("libXcomposite.so.1"/0x6086d2b5, 2) from 0x6084ca7a(/home/ark/.local/share/pd2-r36s/runtime-d77d023bd904/wine-8.0-x86/lib/wine/i386-unix/winex11.so/x11drv_init + 922)
+dlopen: New handle 0x10 (libXcomposite.so.1), dlopened=1
+148894|Call to dlsym(0x10, "XCompositeQueryExtension")0x401f0000
+148894|Call to dlsym(0x10, "XCompositeQueryVersion")0x401f0010
+148894|Call to dlsym(0x10, "XCompositeVersion")0x401f0020
+148894|Call to dlsym(0x10, "XCompositeRedirectWindow")0x401f0030
+148894|Call to dlsym(0x10, "XCompositeRedirectSubwindows")0x401f0040
+148894|Call to dlsym(0x10, "XCompositeUnredirectWindow")0x401f0050
+148894|Call to dlsym(0x10, "XCompositeUnredirectSubwindows")0x401f0060
+148894|Call to dlsym(0x10, "XCompositeCreateRegionFromBorderClip")0x401f0070
+148894|Call to dlsym(0x10, "XCompositeNameWindowPixmap")0x401f0080
+Call to dlopen("libXi.so.6"/0x60865e1c, 2) from 0x6082cbf1(/home/ark/.local/share/pd2-r36s/runtime-d77d023bd904/wine-8.0-x86/lib/wine/i386-unix/winex11.so/X11DRV_XInput2_Init + 49)
+dlopen: New handle 0x11 (libXi.so.6), dlopened=1
+148894|Call to dlsym(0x11, "XIGetClientPointer")0x40210000
+148894|Call to dlsym(0x11, "XIFreeDeviceInfo")0x40210010
+148894|Call to dlsym(0x11, "XIQueryDevice")0x40210020
+148894|Call to dlsym(0x11, "XIQueryVersion")0x40210030
+148894|Call to dlsym(0x11, "XISelectEvents")0x40210040
+Call to dlopen("libXrender.so.1"/0x6086e9ee, 2) from 0x6085b4ea(/home/ark/.local/share/pd2-r36s/runtime-d77d023bd904/wine-8.0-x86/lib/wine/i386-unix/winex11.so/X11DRV_XRender_Init + 58)
+dlopen: Recycling libXrender.so.1/0xe count=2 (dlopened=1, elf_index=-1)
+148894|Call to dlsym(0xe, "XRenderAddGlyphs")0x401c0000
+148894|Call to dlsym(0xe, "XRenderChangePicture")0x401c0010
+148894|Call to dlsym(0xe, "XRenderComposite")0x401c0020
+148894|Call to dlsym(0xe, "XRenderCompositeText16")0x401c0030
+148894|Call to dlsym(0xe, "XRenderCreateGlyphSet")0x401c0040
+148894|Call to dlsym(0xe, "XRenderCreatePicture")0x401c0050
+148894|Call to dlsym(0xe, "XRenderFillRectangle")0x401c0060
+148894|Call to dlsym(0xe, "XRenderFindFormat")0x401c0070
+148894|Call to dlsym(0xe, "XRenderFindVisualFormat")0x401c0080
+148894|Call to dlsym(0xe, "XRenderFreeGlyphSet")0x401c0090
+148894|Call to dlsym(0xe, "XRenderFreePicture")0x401c00a0
+148894|Call to dlsym(0xe, "XRenderSetPictureClipRectangles")0x401c00b0
+148894|Call to dlsym(0xe, "XRenderQueryExtension")0x401c00c0
+148894|Call to dlsym(0xe, "XRenderCreateLinearGradient")0x401c00d0
+148894|Call to dlsym(0xe, "XRenderSetPictureTransform")0x401c00e0
+Call to dlopen("libXcursor.so.1"/0x60865c3b, 2) from 0x6082a677(/home/ark/.local/share/pd2-r36s/runtime-d77d023bd904/wine-8.0-x86/lib/wine/i386-unix/winex11.so/X11DRV_Xcursor_Init + 39)
+dlopen: New handle 0x12 (libXcursor.so.1), dlopened=1
+148894|Call to dlsym(0x12, "XcursorImageCreate")0x40230000
+148894|Call to dlsym(0x12, "XcursorImageDestroy")0x40230010
+148894|Call to dlsym(0x12, "XcursorImageLoadCursor")0x40230020
+148894|Call to dlsym(0x12, "XcursorImagesCreate")0x40230030
+148894|Call to dlsym(0x12, "XcursorImagesDestroy")0x40230040
+148894|Call to dlsym(0x12, "XcursorImagesLoadCursor")0x40230050
+148894|Call to dlsym(0x12, "XcursorLibraryLoadCursor")0x40230060
+Call to dlopen("/home/ark/.local/share/pd2-r36s/runtime-d77d023bd904/wine-8.0-x86/lib/wine/i386-unix/winealsa.so"/0x63c4b1b0, 2) from 0x6006ee4f(/home/ark/.local/share/pd2-r36s/runtime-d77d023bd904/wine-8.0-x86/bin/../lib/wine/i386-unix/ntdll.so/NtQueryVirtualMemory + 2463)
+dlopen: New handle 0x13 (/home/ark/.local/share/pd2-r36s/runtime-d77d023bd904/wine-8.0-x86/lib/wine/i386-unix/winealsa.so), dlopened=1
+148894|Call to dlsym(0x13, "__wine_unix_call_funcs")0x60a13220
+Fatal glibc error: pthread_mutex_lock.c:94 (___pthread_mutex_lock): assertion failed: mutex->__data.__owner == 0
+wine: Assertion failed at address 4013005B (thread 0134), starting debugger...
+Call to dlclose(0x4)
+Call to dlclose(0x6)
+Call to dlclose(0x9)
+Call to dlclose(0xa)
+Call to dlclose(0xb)
+Call to dlclose(0xd)
+Call to dlclose(0xe)
+Call to dlclose(0x10)
+Call to dlclose(0x12)
+ERROR: ld.so: object '/roms2/ports/mm6/compat/libmm6_mutex.so' from LD_PRELOAD cannot be preloaded (wrong ELF class: ELFCLASS32): ignored.
+ERROR: ld.so: object '/roms2/ports/mm6/compat/libmm6_mutex.so' from LD_PRELOAD cannot be preloaded (wrong ELF class: ELFCLASS32): ignored.
+ERROR: ld.so: object '/roms2/ports/mm6/compat/libmm6_mutex.so' from LD_PRELOAD cannot be preloaded (wrong ELF class: ELFCLASS32): ignored.
+ERROR: ld.so: object '/roms2/ports/mm6/compat/libmm6_mutex.so' from LD_PRELOAD cannot be preloaded (wrong ELF class: ELFCLASS32): ignored.
+winedbg detected, not launching it!

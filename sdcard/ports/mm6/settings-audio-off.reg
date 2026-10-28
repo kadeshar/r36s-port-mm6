@@ -1,0 +1,14 @@
+Windows Registry Editor Version 5.00
+
+[HKEY_CURRENT_USER\Software\Wine\Drivers]
+"Audio"="alsa"
+
+[HKEY_CURRENT_USER\Software\Wine\DllOverrides]
+"dsound"="builtin"
+"dsoal-aldrv"=""
+
+[HKEY_LOCAL_MACHINE\Software\New World Computing\Might and Magic® VI\1.0]
+"musicflag"=dword:00000007
+"soundflag"=dword:00000000
+"CharVoices"=dword:00000000
+"WalkSound"=dword:00000000

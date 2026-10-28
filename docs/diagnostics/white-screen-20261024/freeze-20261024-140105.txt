@@ -1,0 +1,315 @@
+=== MM6 freeze dump
+reason:  manual-trigger
+time:    Sat Oct 24 02:01:05 PM CEST 2026
+game:    2496  weston: 1896  xwayland: 1925
+uptime:  166.93 499.37
+loadavg: 0.99 0.67 0.28 2/273 3929
+display: :0
+
+--- [game] pid=2496
+--- ps -T --sort=-pcpu
+    PID     TID STAT %CPU     TIME WCHAN                        COMMAND
+   2496    2496 S<l  11.7 00:00:10 ?                            MM6.exe
+--- per-thread state/ticks/wchan/syscall
+tid=2496   state=S ticks=589 wchan=? syscall=240 0x62f37b38 0x80 0x2 0x0 0x62f37b38 0x0 0xff83e7d0 0xf737f736
+tid=2625   state=S ticks=107 wchan=? syscall=240 0x63b308a8 0x80 0x2 0x0 0x63b308a8 0x0 0x7e92d740 0xf737f736
+tid=2632   state=S ticks=1 wchan=? syscall=3 0x1a 0x4cef680 0x10 0x0 0x0 0x0 0x7da4e6e4 0xf73c7b48
+tid=2633   state=S ticks=15 wchan=? syscall=240 0x62f37b38 0x80 0x2 0x0 0x62f37b38 0x0 0x7d6fe690 0xf737f736
+tid=2634   state=S ticks=19 wchan=? syscall=240 0x63b308c0 0x86 0x0 0x0 0x0 0x0 0x7d2fe388 0xf737f736
+tid=2635   state=S ticks=6 wchan=? syscall=3 0x29 0x530f850 0x10 0x0 0x0 0x0 0x75bb76e4 0xf73c7b48
+tid=2636   state=S ticks=0 wchan=? syscall=3 0x2d 0x550f850 0x10 0x0 0x0 0x0 0x757fe6e4 0xf73c7b48
+tid=2637   state=S ticks=6 wchan=? syscall=240 0x63b308c0 0x86 0x0 0x0 0x0 0x0 0x753fe710 0xf737f736
+tid=2638   state=S ticks=233 wchan=? syscall=3 0x36 0x5b0f850 0x10 0x0 0x0 0x0 0x751fe6e4 0xf73c7b48
+tid=2643   state=S ticks=41 wchan=? syscall=240 0x62f37b38 0x80 0x2 0x0 0x62f37b38 0x0 0x74dfe6e0 0xf737f736
+tid=2644   state=S ticks=1 wchan=? syscall=3 0x43 0x5f2f850 0x10 0x0 0x0 0x0 0x74bfe6e4 0xf73c7b48
+tid=2645   state=S ticks=4 wchan=? syscall=240 0x62f37b38 0x80 0x2 0x0 0x62f37b38 0x0 0x749fe6b0 0xf737f736
+tid=2646   state=R ticks=51 wchan=? syscall=335 0x0 0x0 0x0 0x0 0x747fe6e0 0x0 0x747fe674 0xf73c7b48
+--- /proc/2496/status
+Name:	MM6.exe
+State:	S (sleeping)
+Tgid:	2496
+Ngid:	0
+Pid:	2496
+PPid:	1
+TracerPid:	0
+Uid:	1000	1000	1000	1000
+Gid:	1000	1000	1000	1000
+FDSize:	128
+Groups:	4 27 29 44 101 992 996 1000 
+NStgid:	2496
+NSpid:	2496
+NSpgid:	2348
+NSsid:	2348
+VmPeak:	 3692500 kB
+VmSize:	 2859384 kB
+VmLck:	       0 kB
+VmPin:	       0 kB
+VmHWM:	  128324 kB
+VmRSS:	  126760 kB
+VmData:	 2778912 kB
+VmStk:	    8328 kB
+VmExe:	    6984 kB
+VmLib:	   43596 kB
+VmPTE:	     644 kB
+VmPMD:	      12 kB
+VmSwap:	       0 kB
+Threads:	13
+SigQ:	0/3535
+SigPnd:	0000000000000000
+ShdPnd:	0000000000000000
+SigBlk:	0000000010012a03
+SigIgn:	0000000080001000
+SigCgt:	00000001000006fe
+CapInh:	0000000000000000
+CapPrm:	0000000000000000
+CapEff:	0000000000000000
+CapBnd:	0000003fffffffff
+CapAmb:	0000000000000000
+Seccomp:	0
+Speculation_Store_Bypass:	unknown
+Cpus_allowed:	f
+Cpus_allowed_list:	0-3
+Mems_allowed:	1
+Mems_allowed_list:	0
+voluntary_ctxt_switches:	5381
+nonvoluntary_ctxt_switches:	1483
+--- /proc/2496/smaps_rollup
+cat: /proc/2496/smaps_rollup: No such file or directory
+--- loaded audio providers (winepulse expected, winealsa/shim NOT expected)
+04850000-04851000 r-xp 00000000 b3:21 2091                               /roms2/ports/mm6/gamedata/dsound.dll
+048a0000-048a1000 r-xp 00000000 b3:21 2096                               /roms2/ports/mm6/gamedata/dsoal-aldrv.dll
+04ac0000-04ac1000 r-xp 00000000 00:10 463319                             /home/ark/.local/share/pd2-r36s/runtime-d77d023bd904/wine-8.0-x86/lib/wine/i386-windows/winepulse.drv
+04ac1000-04acb000 r-xp 00001000 00:10 463319                             /home/ark/.local/share/pd2-r36s/runtime-d77d023bd904/wine-8.0-x86/lib/wine/i386-windows/winepulse.drv
+04acb000-04acd000 rwxp 0000b000 00:10 463319                             /home/ark/.local/share/pd2-r36s/runtime-d77d023bd904/wine-8.0-x86/lib/wine/i386-windows/winepulse.drv
+04acd000-04ada000 r-xp 0000d000 00:10 463319                             /home/ark/.local/share/pd2-r36s/runtime-d77d023bd904/wine-8.0-x86/lib/wine/i386-windows/winepulse.drv
+04adb000-04aed000 r-xp 0001a000 00:10 463319                             /home/ark/.local/share/pd2-r36s/runtime-d77d023bd904/wine-8.0-x86/lib/wine/i386-windows/winepulse.drv
+04aed000-04aee000 rwxp 0002c000 00:10 463319                             /home/ark/.local/share/pd2-r36s/runtime-d77d023bd904/wine-8.0-x86/lib/wine/i386-windows/winepulse.drv
+04aee000-04aef000 r-xp 0002d000 00:10 463319                             /home/ark/.local/share/pd2-r36s/runtime-d77d023bd904/wine-8.0-x86/lib/wine/i386-windows/winepulse.drv
+60a00000-60a01000 rwxp 00000000 00:10 463905                             /home/ark/.local/share/pd2-r36s/runtime-d77d023bd904/wine-8.0-x86/lib/wine/i386-unix/winepulse.so
+60a01000-60a09000 r-xp 00001000 00:10 463905                             /home/ark/.local/share/pd2-r36s/runtime-d77d023bd904/wine-8.0-x86/lib/wine/i386-unix/winepulse.so
+60a09000-60a11000 rwxp 00009000 00:10 463905                             /home/ark/.local/share/pd2-r36s/runtime-d77d023bd904/wine-8.0-x86/lib/wine/i386-unix/winepulse.so
+7e2f0000-7e34a000 r-xp 00000000 00:10 209697                             /usr/lib/arm-linux-gnueabihf/pulseaudio/libpulsecommon-17.0.so
+7e34a000-7e35f000 ---p 0005a000 00:10 209697                             /usr/lib/arm-linux-gnueabihf/pulseaudio/libpulsecommon-17.0.so
+7e35f000-7e360000 r-xp 0005f000 00:10 209697                             /usr/lib/arm-linux-gnueabihf/pulseaudio/libpulsecommon-17.0.so
+7e360000-7e361000 rwxp 00060000 00:10 209697                             /usr/lib/arm-linux-gnueabihf/pulseaudio/libpulsecommon-17.0.so
+7e370000-7e3a8000 r-xp 00000000 00:10 209695                             /usr/lib/arm-linux-gnueabihf/libpulse.so.0.24.3
+7e3a8000-7e3bf000 ---p 00038000 00:10 209695                             /usr/lib/arm-linux-gnueabihf/libpulse.so.0.24.3
+7e3bf000-7e3c0000 r-xp 0003f000 00:10 209695                             /usr/lib/arm-linux-gnueabihf/libpulse.so.0.24.3
+7e3c0000-7e3c1000 rwxp 00040000 00:10 209695                             /usr/lib/arm-linux-gnueabihf/libpulse.so.0.24.3
+
+--- [weston] pid=1896
+--- ps -T --sort=-pcpu
+    PID     TID STAT %CPU     TIME WCHAN                        COMMAND
+   1896    1896 S<sl  3.7 00:00:04 ?                            wp_weston
+--- per-thread state/ticks/wchan/syscall
+tid=1896   state=S ticks=439 wchan=? syscall=?
+tid=1901   state=S ticks=0 wchan=? syscall=?
+tid=1902   state=S ticks=0 wchan=? syscall=?
+tid=1903   state=S ticks=0 wchan=? syscall=?
+tid=1904   state=S ticks=0 wchan=? syscall=?
+tid=1905   state=S ticks=0 wchan=? syscall=?
+tid=1906   state=S ticks=22 wchan=? syscall=?
+tid=1907   state=S ticks=2 wchan=? syscall=?
+--- /proc/1896/status
+Name:	wp_weston
+State:	S (sleeping)
+Tgid:	1896
+Ngid:	0
+Pid:	1896
+PPid:	1811
+TracerPid:	0
+Uid:	0	0	0	0
+Gid:	0	0	0	0
+FDSize:	256
+Groups:	0 
+NStgid:	1896
+NSpid:	1896
+NSpgid:	1896
+NSsid:	1896
+VmPeak:	  364228 kB
+VmSize:	  361936 kB
+VmLck:	       0 kB
+VmPin:	       0 kB
+VmHWM:	   49416 kB
+VmRSS:	   47124 kB
+VmData:	  273912 kB
+VmStk:	     136 kB
+VmExe:	       4 kB
+VmLib:	   54676 kB
+VmPTE:	     220 kB
+VmPMD:	      20 kB
+VmSwap:	       0 kB
+Threads:	8
+SigQ:	1/3535
+SigPnd:	0000000000000000
+ShdPnd:	0000000000000000
+SigBlk:	0000000000014a00
+SigIgn:	0000000080001004
+SigCgt:	0000000900000002
+CapInh:	0000000000000000
+CapPrm:	0000003fffffffff
+CapEff:	0000003fffffffff
+CapBnd:	0000003fffffffff
+CapAmb:	0000000000000000
+Seccomp:	0
+Speculation_Store_Bypass:	unknown
+Cpus_allowed:	f
+Cpus_allowed_list:	0-3
+Mems_allowed:	1
+Mems_allowed_list:	0
+voluntary_ctxt_switches:	2791
+nonvoluntary_ctxt_switches:	2139
+--- /proc/1896/smaps_rollup
+cat: /proc/1896/smaps_rollup: No such file or directory
+--- loaded audio providers (winepulse expected, winealsa/shim NOT expected)
+grep: /proc/1896/maps: Permission denied
+
+--- [xwayland] pid=1925
+--- ps -T --sort=-pcpu
+    PID     TID STAT %CPU     TIME WCHAN                        COMMAND
+   1925    1925 S<s   0.7 00:00:01 ?                            Xwayland
+--- per-thread state/ticks/wchan/syscall
+tid=1925   state=S ticks=100 wchan=? syscall=?
+--- /proc/1925/status
+Name:	Xwayland
+State:	S (sleeping)
+Tgid:	1925
+Ngid:	0
+Pid:	1925
+PPid:	1896
+TracerPid:	0
+Uid:	0	0	0	0
+Gid:	0	0	0	0
+FDSize:	256
+Groups:	0 
+NStgid:	1925
+NSpid:	1925
+NSpgid:	1925
+NSsid:	1925
+VmPeak:	   83376 kB
+VmSize:	   72540 kB
+VmLck:	       0 kB
+VmPin:	       0 kB
+VmHWM:	   38800 kB
+VmRSS:	   28348 kB
+VmData:	    5124 kB
+VmStk:	     136 kB
+VmExe:	    2056 kB
+VmLib:	   56324 kB
+VmPTE:	     140 kB
+VmPMD:	      16 kB
+VmSwap:	       0 kB
+Threads:	1
+SigQ:	1/3535
+SigPnd:	0000000000000000
+ShdPnd:	0000000000000000
+SigBlk:	0000000000000000
+SigIgn:	0000000080001000
+SigCgt:	00000000418064ef
+CapInh:	0000000000000000
+CapPrm:	0000003fffffffff
+CapEff:	0000003fffffffff
+CapBnd:	0000003fffffffff
+CapAmb:	0000000000000000
+Seccomp:	0
+Speculation_Store_Bypass:	unknown
+Cpus_allowed:	f
+Cpus_allowed_list:	0-3
+Mems_allowed:	1
+Mems_allowed_list:	0
+voluntary_ctxt_switches:	7736
+nonvoluntary_ctxt_switches:	247
+--- /proc/1925/smaps_rollup
+cat: /proc/1925/smaps_rollup: No such file or directory
+--- loaded audio providers (winepulse expected, winealsa/shim NOT expected)
+grep: /proc/1925/maps: Permission denied
+
+--- meminfo
+MemTotal:         916904 kB
+MemFree:           28308 kB
+MemAvailable:     341760 kB
+Buffers:            2128 kB
+Cached:           322376 kB
+SwapCached:         5136 kB
+Active:           413288 kB
+Inactive:         393476 kB
+
+--- ALSA PCM status (native server/system dmix)
+--- /proc/asound/card0/pcm0p/sub0/status
+state: RUNNING
+owner_pid   : 2025
+trigger_time: 81.967089947
+tstamp      : 167.498938405
+delay       : 3752
+avail       : 344
+avail_max   : 344
+-----
+hw_ptr      : 4105560
+appl_ptr    : 4109312
+--- native PulseAudio log (tail)
+(   0.004|   0.004) W: [pulseaudio] server-lookup.c: Unable to contact D-Bus: org.freedesktop.DBus.Error.Spawn.ExecFailed: /usr/bin/dbus-launch terminated abnormally without any error message
+(   0.007|   0.002) W: [pulseaudio] main.c: Unable to contact D-Bus: org.freedesktop.DBus.Error.Spawn.ExecFailed: /usr/bin/dbus-launch terminated abnormally without any error message
+(  38.125|  38.117) E: [alsa-sink-ff070000.i2s-rk817-hifi rk817-hifi-0] alsa-sink.c: ALSA woke us up to write new data to the device, but there was actually nothing to write.
+(  38.125|  38.117) E: [alsa-sink-ff070000.i2s-rk817-hifi rk817-hifi-0] alsa-sink.c: Most likely this is a bug in the ALSA driver '(null)'. Please report this issue to the ALSA developers.
+(  38.125|  38.117) E: [alsa-sink-ff070000.i2s-rk817-hifi rk817-hifi-0] alsa-sink.c: We were woken up with POLLOUT set -- however a subsequent snd_pcm_avail() returned 0 or another value < min_avail.
+--- dmesg (tail)
+[   15.320950] R8188EU: INFO indicate disassoc
+[   21.036632] R8188EU: INFO assoc success
+[   21.036806] IPv6: ADDRCONF(NETDEV_CHANGE): wlan0: link becomes ready
+[   35.042359] rockchip-pm-domain ff000000.power-management:power-controller: Looking up pd_vo-supply from device tree
+[   35.042386] rockchip-pm-domain ff000000.power-management:power-controller: Looking up pd_vo-supply property in node /power-management@ff000000/power-controller failed
+[   35.042688] rockchip-vop ff460000.vop: [drm:vop_crtc_enable] Update mode to 640x480p78, type: 16
+[   35.042893] dw-mipi-dsi ff450000.dsi: final DSI-Link bandwidth: 384 x 4 Mbps
+[   41.401577] rga2: unknown ioctl cmd!
+[   44.317373] input: Fake Keyboard as /devices/virtual/input/input4
+[   44.838308] systemd-journald[260]: Time jumped backwards, rotating.
+[   69.665575] input: MM6 Virtual Keyboard as /devices/virtual/input/input5
+[   87.247804] odroidgo3_joypad odroidgo3-joypad: joypad_adc_check : saradc channels[3]!
+[   87.267847] odroidgo3_joypad odroidgo3-joypad: joypad_adc_check : saradc channels[3]!
+[   87.287840] odroidgo3_joypad odroidgo3-joypad: joypad_adc_check : saradc channels[3]!
+[   87.307940] odroidgo3_joypad odroidgo3-joypad: joypad_adc_check : saradc channels[3]!
+[   87.327806] odroidgo3_joypad odroidgo3-joypad: joypad_adc_check : saradc channels[3]!
+[   87.347953] odroidgo3_joypad odroidgo3-joypad: joypad_adc_check : saradc channels[3]!
+[   87.367949] odroidgo3_joypad odroidgo3-joypad: joypad_adc_check : saradc channels[3]!
+[   87.387861] odroidgo3_joypad odroidgo3-joypad: joypad_adc_check : saradc channels[3]!
+[   87.407824] odroidgo3_joypad odroidgo3-joypad: joypad_adc_check : saradc channels[3]!
+[   87.427753] odroidgo3_joypad odroidgo3-joypad: joypad_adc_check : saradc channels[3]!
+[   87.447810] odroidgo3_joypad odroidgo3-joypad: joypad_adc_check : saradc channels[3]!
+[   87.467779] odroidgo3_joypad odroidgo3-joypad: joypad_adc_check : saradc channels[3]!
+[   87.487817] odroidgo3_joypad odroidgo3-joypad: joypad_adc_check : saradc channels[3]!
+[   87.507776] odroidgo3_joypad odroidgo3-joypad: joypad_adc_check : saradc channels[3]!
+[   87.527767] odroidgo3_joypad odroidgo3-joypad: joypad_adc_check : saradc channels[3]!
+[   87.547805] odroidgo3_joypad odroidgo3-joypad: joypad_adc_check : saradc channels[3]!
+[   87.567754] odroidgo3_joypad odroidgo3-joypad: joypad_adc_check : saradc channels[3]!
+[   87.587865] odroidgo3_joypad odroidgo3-joypad: joypad_adc_check : saradc channels[3]!
+[   87.607946] odroidgo3_joypad odroidgo3-joypad: joypad_adc_check : saradc channels[3]!
+[   87.627915] odroidgo3_joypad odroidgo3-joypad: joypad_adc_check : saradc channels[3]!
+[   89.079732] odroidgo3_joypad odroidgo3-joypad: joypad_adc_check : saradc channels[3]!
+[   89.099920] odroidgo3_joypad odroidgo3-joypad: joypad_adc_check : saradc channels[3]!
+[   89.119877] odroidgo3_joypad odroidgo3-joypad: joypad_adc_check : saradc channels[3]!
+[   89.139900] odroidgo3_joypad odroidgo3-joypad: joypad_adc_check : saradc channels[3]!
+[   89.159832] odroidgo3_joypad odroidgo3-joypad: joypad_adc_check : saradc channels[3]!
+[   89.179948] odroidgo3_joypad odroidgo3-joypad: joypad_adc_check : saradc channels[3]!
+[   89.199967] odroidgo3_joypad odroidgo3-joypad: joypad_adc_check : saradc channels[3]!
+[   89.239680] odroidgo3_joypad odroidgo3-joypad: joypad_adc_check : saradc channels[3]!
+[   89.259981] odroidgo3_joypad odroidgo3-joypad: joypad_adc_check : saradc channels[3]!
+[   89.279768] odroidgo3_joypad odroidgo3-joypad: joypad_adc_check : saradc channels[3]!
+[   89.300054] odroidgo3_joypad odroidgo3-joypad: joypad_adc_check : saradc channels[3]!
+[   89.319677] odroidgo3_joypad odroidgo3-joypad: joypad_adc_check : saradc channels[3]!
+[   89.339656] odroidgo3_joypad odroidgo3-joypad: joypad_adc_check : saradc channels[3]!
+[   89.359664] odroidgo3_joypad odroidgo3-joypad: joypad_adc_check : saradc channels[3]!
+[   89.379770] odroidgo3_joypad odroidgo3-joypad: joypad_adc_check : saradc channels[3]!
+[   89.399724] odroidgo3_joypad odroidgo3-joypad: joypad_adc_check : saradc channels[3]!
+[   89.419648] odroidgo3_joypad odroidgo3-joypad: joypad_adc_check : saradc channels[3]!
+[   89.443687] odroidgo3_joypad odroidgo3-joypad: joypad_adc_check : saradc channels[3]!
+[   89.463803] odroidgo3_joypad odroidgo3-joypad: joypad_adc_check : saradc channels[3]!
+[   89.483851] odroidgo3_joypad odroidgo3-joypad: joypad_adc_check : saradc channels[3]!
+[   92.411476] odroidgo3_joypad odroidgo3-joypad: joypad_adc_check : saradc channels[2]!
+[   92.431656] odroidgo3_joypad odroidgo3-joypad: joypad_adc_check : saradc channels[2]!
+[   92.451518] odroidgo3_joypad odroidgo3-joypad: joypad_adc_check : saradc channels[2]!
+[   92.503614] odroidgo3_joypad odroidgo3-joypad: joypad_adc_check : saradc channels[2]!
+[   92.523491] odroidgo3_joypad odroidgo3-joypad: joypad_adc_check : saradc channels[2]!
+[   92.603536] odroidgo3_joypad odroidgo3-joypad: joypad_adc_check : saradc channels[3]!
+[   92.623534] odroidgo3_joypad odroidgo3-joypad: joypad_adc_check : saradc channels[3]!
+[   92.643694] odroidgo3_joypad odroidgo3-joypad: joypad_adc_check : saradc channels[3]!
+[   92.664453] odroidgo3_joypad odroidgo3-joypad: joypad_adc_check : saradc channels[3]!

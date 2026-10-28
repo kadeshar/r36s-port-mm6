@@ -1,0 +1,30 @@
+Windows Registry Editor Version 5.00
+
+[HKEY_CURRENT_USER\Software\Wine\Explorer]
+"Desktop"="Default"
+
+[HKEY_CURRENT_USER\Software\Wine\Explorer\Desktops]
+"Default"="640x480"
+
+[HKEY_CURRENT_USER\Software\Wine\Drivers]
+"Audio"="alsa"
+
+[HKEY_CURRENT_USER\Software\Wine\DirectSound]
+"DefaultBitsPerSample"="16"
+"DefaultSampleRate"="44100"
+"HelBuflen"="8192"
+"MaxHardwareChannels"="16"
+"SndQueueMax"="28"
+
+[HKEY_CURRENT_USER\Software\Wine\DllOverrides]
+"dsound"="native"
+"dsoal-aldrv"="native"
+
+[HKEY_CURRENT_USER\Software\Wine\AppDefaults\MM6.exe\DllOverrides]
+"ddraw"="native,builtin"
+
+[HKEY_LOCAL_MACHINE\Software\New World Computing\Might and Magic® VI\1.0]
+"musicflag"=dword:00000007
+"soundflag"=dword:00000000
+"CharVoices"=dword:00000000
+"WalkSound"=dword:00000000

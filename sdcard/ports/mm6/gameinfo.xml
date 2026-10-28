@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<gameList>
+  <game>
+    <path>../Might and Magic VI.sh</path>
+    <name>Might and Magic VI: The Mandate of Heaven</name>
+    <desc>Might and Magic VI: The Mandate of Heaven running on R36S through the PortMaster Wine/Box86 runtime.</desc>
+    <image>./screenshot.jpg</image>
+    <releasedate>19980430T000000</releasedate>
+    <developer>New World Computing</developer>
+    <publisher>The 3DO Company</publisher>
+    <genre>Role Playing Game</genre>
+    <players>1</players>
+  </game>
+</gameList>

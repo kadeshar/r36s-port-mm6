@@ -1,0 +1,49 @@
+{
+    "version": 5,
+    "name": "mm6.zip",
+    "items": [
+        "Might and Magic VI.sh",
+        "mm6/"
+    ],
+    "items_opt": null,
+    "attr": {
+        "title": "Might and Magic VI: The Mandate of Heaven",
+        "porter": [
+            "kadeshar"
+        ],
+        "desc": "Might and Magic VI: The Mandate of Heaven running on R36S through Weston, Box86, Wine and cnc-ddraw GDI.",
+        "desc_md": null,
+        "inst": "Place your legal MM6 game files in ports/mm6/gamedata/; do not include saves in the package.",
+        "inst_md": "Place your legal MM6 game files in `ports/mm6/gamedata/`; do not include saves in the package.",
+        "genres": [
+            "rpg"
+        ],
+        "image": {
+            "screenshot": "screenshot.jpg",
+            "covers": [
+                "cover.png"
+            ],
+            "thumbnail": null,
+            "video": null
+        },
+        "rtr": false,
+        "exp": false,
+        "runtime": [],
+        "reqs": [
+            "analog_2"
+        ],
+        "arch": [
+            "aarch64"
+        ],
+        "min_glibc": "2.32"
+    },
+    "status": {
+        "source": "PortMaster",
+        "status": "Installed"
+    },
+    "files": {
+        "port.json": "mm6/port.json",
+        "Might and Magic VI.sh": "Might and Magic VI.sh",
+        "mm6/": "mm6/"
+    }
+}

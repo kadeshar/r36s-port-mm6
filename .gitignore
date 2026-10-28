@@ -1,0 +1,19 @@
+# Disposable build, experiment, and inspection material
+.temp/
+.state/
+dist/
+*.zip
+
+# Python/shell runtime noise
+__pycache__/
+*.py[cod]
+
+# Console-generated state; never release or version user data
+sdcard/ports/mm6/logs/
+sdcard/ports/mm6/*.log
+sdcard/ports/mm6/*.log.old
+sdcard/ports/mm6/freeze-dumps/
+sdcard/ports/mm6/.freeze-trigger
+sdcard/ports/mm6/gamedata/Saves/
+sdcard/ports/mm6/gamedata/saves/
+/.vs
