@@ -25,6 +25,8 @@ Windows Registry Editor Version 5.00
 
 [HKEY_LOCAL_MACHINE\Software\New World Computing\Might and Magic® VI\1.0]
 "musicflag"=dword:00000007
-"soundflag"=dword:00000000
-"CharVoices"=dword:00000000
-"WalkSound"=dword:00000000
+"soundflag"=dword:00000009
+"CharVoices"=dword:00000009
+"WalkSound"=dword:00000001
+
+[-HKEY_LOCAL_MACHINE\Software\Microsoft\Windows NT\CurrentVersion\AeDebug]

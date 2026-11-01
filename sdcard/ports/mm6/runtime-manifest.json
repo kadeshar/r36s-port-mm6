@@ -58,13 +58,5 @@
       "bytes": 590552,
       "sha256": "899e6f5164ab24fe2863aa22f102f3baa60dc4a0f9978e79ed4588fab57b78f8"
     }
-  ],
-  "game_data": [
-    {
-      "file": "gamedata/MM6.exe",
-      "kind": "base-game-file",
-      "bytes": 851968,
-      "sha256": "b804fda03f56c38cfeecd1a620ac97c2eeebe916e3048189520b34d43688e3e6"
-    }
   ]
 }

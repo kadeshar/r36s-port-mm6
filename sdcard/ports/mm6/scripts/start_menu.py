@@ -27,9 +27,21 @@ CANCEL = 10
 EVENT = struct.Struct('@llHHi')  # Linux input_event
 PAD_ACTIONS = {
     0x220: 'up', 0x221: 'down', 0x222: 'left', 0x223: 'right',
+    103: 'up', 108: 'down', 105: 'left', 106: 'right',
     0x130: 'accept', 0x131: 'accept', 0x133: 'accept', 0x134: 'accept',
-    0x2c1: 'accept',
+    0x13b: 'accept', 0x13a: 'cancel',
+    0x2c1: 'accept', 0x2c0: 'cancel', 0x2c4: 'cancel',
+    28: 'accept', 57: 'accept', 1: 'cancel',
 }
+
+
+def get_pad_actions():
+    if os.environ.get('MM6_SWAP_AB') == '1' or os.environ.get('PD2_SWAP_AB') == '1':
+        mapping = dict(PAD_ACTIONS)
+        mapping[0x131] = 'cancel'
+        mapping[0x130] = 'accept'
+        return mapping
+    return PAD_ACTIONS
 
 PORT_VERSION = '1.0-test.1'
 OVERLAY_LEVELS = ('OFF', 'LEVEL 1', 'LEVEL 2', 'LEVEL 3', 'LEVEL 4')
@@ -125,10 +137,12 @@ class MenuModel:
 
 class PadReader:
     def __init__(self):
+        self.fds = []
         self.fd = None
         self.held = set()
         self.stick_x = 0
         self.stick_y = 0
+        self.actions_map = get_pad_actions()
         devices = []
         for p in sorted(Path('/sys/class/input').glob('event[0-9]*')):
             base = p / 'device'
@@ -140,40 +154,40 @@ class PadReader:
                 devices.append(('/dev/input/' + p.name, name, vid, pid))
             except Exception:
                 continue
-        chosen = None
-        for dev in devices:
-            if (dev[2], dev[3]) == (0x484b, 0x1100):
-                chosen = dev[0]
-                break
-        if not chosen:
-            for dev in devices:
-                if 'GO-Super' in dev[1] or 'Gamepad' in dev[1]:
-                    chosen = dev[0]
-                    break
-        if not chosen and devices:
-            chosen = devices[0][0]
-        if chosen:
-            try:
-                self.fd = os.open(chosen, os.O_RDONLY | os.O_NONBLOCK | getattr(os, 'O_NOFOLLOW', 0))
-                # read held keys
-                if fcntl is not None:
-                    mask = fcntl.ioctl(self.fd, 0x80604518, bytes(96))
-                    for code in PAD_ACTIONS:
-                        if code < len(mask) * 8 and (mask[code // 8] & (1 << (code % 8))):
-                            self.held.add(code)
-            except Exception:
-                if self.fd is not None:
-                    os.close(self.fd)
-                self.fd = None
 
-    def actions(self):
-        if self.fd is None or not select.select([self.fd], [], [], 0)[0]:
-            return []
+        device_paths = []
+        for dev in devices:
+            if (dev[2], dev[3]) in ((0x484b, 0x1100), (0x484b, 0x1101)) or any(k in dev[1] for k in ('GO-Super', 'Gamepad', 'retrogame_joypad')):
+                device_paths.append(dev[0])
+
+        if not device_paths:
+            for p in sorted(Path('/dev/input').glob('event[0-9]*')):
+                device_paths.append(str(p))
+
+        if not device_paths and devices:
+            device_paths = [devices[0][0]]
+
+        open_fds = []
+        for path in device_paths:
+            try:
+                fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | getattr(os, 'O_NOFOLLOW', 0))
+                open_fds.append(fd)
+                if fcntl is not None:
+                    try:
+                        mask = fcntl.ioctl(fd, 0x80604518, bytes(96))
+                        for code in self.actions_map:
+                            if code < len(mask) * 8 and (mask[code // 8] & (1 << (code % 8))):
+                                self.held.add(code)
+                    except Exception:
+                        pass
+            except OSError:
+                continue
+
+        self.fds = open_fds
+        self.fd = open_fds[0] if open_fds else None
+
+    def _process_data(self, data):
         acts = []
-        try:
-            data = os.read(self.fd, EVENT.size * 64)
-        except OSError:
-            return []
         while len(data) >= EVENT.size:
             _, _, kind, code, value = EVENT.unpack(data[:EVENT.size])
             data = data[EVENT.size:]
@@ -183,8 +197,8 @@ class PadReader:
                 elif value == 1:
                     if code not in self.held:
                         self.held.add(code)
-                        if code in PAD_ACTIONS:
-                            acts.append(PAD_ACTIONS[code])
+                        if code in self.actions_map:
+                            acts.append(self.actions_map[code])
             elif kind == 3:  # EV_ABS
                 if code in (0x01, 0x11):  # ABS_Y, ABS_HAT0Y
                     new_y = -1 if (value < -16000 or value == -1) else (1 if (value > 16000 or value == 1) else 0)
@@ -204,24 +218,45 @@ class PadReader:
                             acts.append('right')
         return acts
 
-    def flush(self):
-        if self.fd is None:
-            return
+    def actions(self):
+        if not self.fds:
+            return []
         try:
-            while select.select([self.fd], [], [], 0)[0]:
-                data = os.read(self.fd, EVENT.size * 64)
-                if not data:
-                    break
-        except OSError:
-            pass
-
-    def close(self):
-        if self.fd is not None:
+            readable, _, _ = select.select(self.fds, [], [], 0)
+        except (ValueError, OSError):
+            return []
+        if not readable:
+            return []
+        all_actions = []
+        for fd in readable:
             try:
-                os.close(self.fd)
+                data = os.read(fd, EVENT.size * 64)
+            except OSError:
+                continue
+            if data:
+                all_actions.extend(self._process_data(data))
+        return all_actions
+
+    def flush(self):
+        if not self.fds:
+            return
+        for fd in self.fds:
+            try:
+                while select.select([fd], [], [], 0)[0]:
+                    data = os.read(fd, EVENT.size * 64)
+                    if not data:
+                        break
             except OSError:
                 pass
-            self.fd = None
+
+    def close(self):
+        for fd in self.fds:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+        self.fds = []
+        self.fd = None
 
 
 def main():

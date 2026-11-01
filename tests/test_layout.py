@@ -24,7 +24,7 @@ class MM6LayoutTests(unittest.TestCase):
         self.assertTrue((PAYLOAD / "scripts" / "verify_manifest.py").is_file())
         self.assertTrue((PAYLOAD / "scripts" / "overlay" / "hotkey_listener.py").is_file())
         self.assertTrue((PAYLOAD / "runtime" / "box86").is_file())
-        self.assertTrue((PAYLOAD / "gamedata" / "MM6.exe").is_file())
+        self.assertTrue((PAYLOAD / "gamedata" / "place_game_files_here.txt").is_file())
 
     def test_metadata(self):
         metadata = json.loads((PAYLOAD / "port.json").read_text(encoding="utf-8"))

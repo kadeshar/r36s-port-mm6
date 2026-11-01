@@ -11,11 +11,26 @@ export MM6_PORT="$BASE/mm6"
 export MM6_LOG_DIR="$MM6_PORT/logs"
 mkdir -p "$MM6_LOG_DIR" || exit 1
 
+last_event_ms=
+now_ms() {
+  local t
+  t=$(date +%s%3N 2>/dev/null)
+  [[ "$t" =~ ^[0-9]+$ ]] || t=$(( $(date +%s) * 1000 ))
+  printf '%s' "$t"
+}
+mm6_event() {
+  local t e=''
+  t=$(now_ms)
+  if [[ -n "${last_event_ms:-}" ]]; then e=',"elapsed_ms":'$(( t - last_event_ms )); fi
+  last_event_ms=$t
+  printf 'MM6_EVENT {%s%s}\n' "$1" "$e"
+}
+
 mm6_log() {
   printf '[%s] %s\n' "$(date -u +'%Y-%m-%dT%H:%M:%SZ')" "$*" >> "$MM6_LOG_DIR/launcher.log"
 }
 mm6_log "launcher_start pid=$$ uid=$(id -u) port=$MM6_PORT port_version=$PORT_VERSION"
-printf 'MM6_EVENT {"event":"phase","phase":"preflight","port_version":"%s","runtime_version":"%s"}\n' "$PORT_VERSION" "$RUNTIME_VERSION"
+mm6_event "\"event\":\"phase\",\"phase\":\"preflight\",\"port_version\":\"$PORT_VERSION\",\"runtime_version\":\"$RUNTIME_VERSION\""
 [[ $(id -u) != 0 ]] || { mm6_log 'refuse_root_launcher'; exit 1; }
 
 XDG_DATA_HOME=${XDG_DATA_HOME:-$HOME/.local/share}

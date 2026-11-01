@@ -89,11 +89,21 @@ fi
 
 MM6_EVENT_LOG="$MM6_PORT/logs/events.log"
 mkdir -p "$MM6_PORT/logs"
+last_event_ms=
+now_ms() {
+  local t
+  t=$(date +%s%3N 2>/dev/null)
+  [[ "$t" =~ ^[0-9]+$ ]] || t=$(( $(date +%s) * 1000 ))
+  printf '%s' "$t"
+}
 mm6_event() {
-  local size
+  local size t e=''
+  t=$(now_ms)
+  if [[ -n "${last_event_ms:-}" ]]; then e=" elapsed_ms=$(( t - last_event_ms ))"; fi
+  last_event_ms=$t
   size=$(stat -c %s "$MM6_EVENT_LOG" 2>/dev/null || echo 0)
   if (( size > 1048576 )); then mv -f "$MM6_EVENT_LOG" "$MM6_EVENT_LOG.old" 2>/dev/null || true; fi
-  printf '[%s] %s\n' "$(date -u +'%Y-%m-%dT%H:%M:%SZ')" "$*" >> "$MM6_EVENT_LOG"
+  printf '[%s] %s%s\n' "$(date -u +'%Y-%m-%dT%H:%M:%SZ')" "$*" "$e" >> "$MM6_EVENT_LOG"
 }
 mm6_event "session_start pid=$$ port_version=$PORT_VERSION audio=$MM6_AUDIO_MODE overlay=$MM6_FPS_MODE data_ro=1 stage=$MM6_GAME_STAGE"
 if [[ -L "$MM6_GAME_STAGE/data/new.lod" ]]; then
@@ -406,11 +416,12 @@ if [[ ! -f "$MM6_PREFIX/.initialized" ]]; then
   mm6_event 'wine_prefix_init_done'
   echo "[MM6] Wine prefix initialized successfully"
 fi
-for registry_file in "$MM6_PORT/settings.reg" "$audio_registry"; do
-  timeout -k 2s 60s "${box_env[@]}" "$MM6_BOX" "$MM6_WINE/bin/wine" regedit.exe /s "$registry_file" || registry_failed
-done
 verify_registry_value() {
   local key=$1 name=$2 type=$3 expected=$4
+  if [[ -n "${MM6_PREFIX:-}" && -f "$MM6_PREFIX/.registry_verified" ]]; then
+    mm6_event "registry_verified value=$name type=$type expected=$expected"
+    return 0
+  fi
   # Limit runtime/output; never export unrelated registry state.
   (ulimit -f 8 || exit 1; timeout -k 2s 15s "${box_env[@]}" BOX86_DLSYM_ERROR=0 BOX86_LOG=0 "$MM6_BOX" "$MM6_WINE/bin/wine" reg.exe query "$key" /v "$name" > "$MM6_WORK/registry-query.txt" 2>&1) || return 1
   awk -v name="$name" -v type="$type" -v expected="$expected" '
@@ -422,9 +433,18 @@ verify_registry_value() {
   ' "$MM6_WORK/registry-query.txt" || return 1
   mm6_event "registry_verified value=$name type=$type expected=$expected"
 }
+if [[ -z "${MM6_PREFIX:-}" || ! -f "$MM6_PREFIX/.registry_verified" ]]; then
+  for registry_file in "$MM6_PORT/settings.reg" "$audio_registry"; do
+    timeout -k 2s 60s "${box_env[@]}" "$MM6_BOX" "$MM6_WINE/bin/wine" regedit.exe /s "$registry_file" || registry_failed
+  done
+fi
 verify_registry_value 'HKCU\Software\Wine\Drivers' Audio REG_SZ alsa || registry_failed
 verify_registry_value 'HKCU\Software\Wine\DllOverrides' dsound REG_SZ "$audio_dsound" || registry_failed
 verify_registry_value 'HKCU\Software\Wine\DllOverrides' dsoal-aldrv REG_SZ "$audio_aldrv" || registry_failed
+if [[ -n "${MM6_PREFIX:-}" && ! -f "$MM6_PREFIX/.registry_verified" ]]; then
+  timeout -k 2s 15s "${box_env[@]}" "$MM6_BOX" "$MM6_WINE/bin/wine" reg.exe delete 'HKLM\Software\Microsoft\Windows NT\CurrentVersion\AeDebug' /f 2>/dev/null || true
+  touch "$MM6_PREFIX/.registry_verified" 2>/dev/null || true
+fi
 # MM6's imported game-settings key contains a non-ASCII ® character. Wine's
 # reg.exe query path is not encoding-stable under this ARM/Box86 shell, while
 # regedit import above is mandatory and already succeeded. Do not block launch
@@ -432,7 +452,6 @@ verify_registry_value 'HKCU\Software\Wine\DllOverrides' dsoal-aldrv REG_SZ "$aud
 mm6_event 'registry_game_settings_imported'
 rm -f "$MM6_WORK/registry-query.txt"
 mm6_event "registry_ready audio=$MM6_AUDIO_MODE"
-timeout -k 2s 15s "${box_env[@]}" "$MM6_BOX" "$MM6_WINE/bin/wine" reg.exe delete 'HKLM\Software\Microsoft\Windows NT\CurrentVersion\AeDebug' /f 2>/dev/null || true
 
 # Visual name input (direct evdev + X11); daemon holds a per-session lock.
 if command -v python3 >/dev/null 2>&1 && [[ -f "$MM6_PORT/scripts/osk.py" ]]; then

@@ -81,6 +81,7 @@ KEY_BACKSPACE = 14
 KEY_TAB = 15
 KEY_Q, KEY_W, KEY_E, KEY_R, KEY_T, KEY_Y, KEY_U, KEY_I, KEY_O, KEY_P = range(16, 26)
 KEY_ENTER = 28
+KEY_LEFTCTRL = 29
 KEY_A, KEY_S, KEY_D, KEY_F, KEY_G, KEY_H, KEY_J, KEY_K, KEY_L = range(30, 39)
 KEY_LEFTSHIFT = 42
 KEY_Z, KEY_X, KEY_C, KEY_V, KEY_B, KEY_N, KEY_M = range(44, 51)
@@ -89,7 +90,7 @@ KEY_SPACE = 57
 KEY_END = 107
 
 ALL_VIRTUAL_KEYS = (
-    KEY_ESC, KEY_ENTER, KEY_BACKSPACE, KEY_END, KEY_TAB, KEY_SPACE, KEY_LEFTSHIFT, KEY_MINUS, KEY_DOT,
+    KEY_ESC, KEY_ENTER, KEY_BACKSPACE, KEY_END, KEY_TAB, KEY_SPACE, KEY_LEFTSHIFT, KEY_LEFTCTRL, KEY_MINUS, KEY_DOT,
     KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8, KEY_9, KEY_0,
     KEY_Q, KEY_W, KEY_E, KEY_R, KEY_T, KEY_Y, KEY_U, KEY_I, KEY_O, KEY_P,
     KEY_A, KEY_S, KEY_D, KEY_F, KEY_G, KEY_H, KEY_J, KEY_K, KEY_L,
@@ -127,8 +128,11 @@ PAD_GUIDE = PAD_MENU
 
 PAD_BUTTON_ACTIONS = {
     PAD_UP: 'up', PAD_DOWN: 'down', PAD_LEFT: 'left', PAD_RIGHT: 'right',
+    103: 'up', 108: 'down', 105: 'left', 106: 'right',
     PAD_A: 'select', PAD_B: 'backspace', PAD_X: 'space', PAD_Y: 'caps',
     PAD_START: 'confirm', PAD_SELECT: 'cancel', PAD_MENU: 'cancel',
+    0x13b: 'confirm', 0x13a: 'cancel', 0x13c: 'cancel',
+    28: 'confirm', 1: 'cancel', 57: 'space', 14: 'backspace',
 }
 
 # Conservative name limit pending a console test of the game's name field.
@@ -286,15 +290,14 @@ def emit_key(fd, code, value):
 
 
 def name_key_sequence(text, send_enter=False, replace=False):
-    """Shared keysym/Linux-key/shift plan for all three typing backends.
+    """Shared keysym/Linux-key/modifier plan for all three typing backends.
 
-    MM6 has a custom name editor: use End + Backspace rather than Ctrl+A,
-    which is not a standard edit-control shortcut here.
+    Replace the entire name field with Ctrl+A, then Backspace.
+    The third item is Shift (bool), or 'ctrl' for the selection shortcut.
     """
     keys = []
     if replace:
-        keys.append((0xff57, KEY_END, False))
-        keys.extend([(0xff08, KEY_BACKSPACE, False)] * 32)
+        keys.extend([(ord('a'), KEY_A, 'ctrl'), (0xff08, KEY_BACKSPACE, False)])
     keys.extend((ord(ch), CHAR_MAP[ch][0], CHAR_MAP[ch][1])
                 for ch in text if ch in CHAR_MAP)
     if send_enter:
@@ -304,17 +307,25 @@ def name_key_sequence(text, send_enter=False, replace=False):
 
 def type_string(fd, text, send_enter=True, sleep_fn=time.sleep, replace=False):
     """Emit keystrokes for text through uinput device into game window."""
-    for _sym, code, shift in name_key_sequence(text, send_enter, replace):
-        if shift:
-            emit_key(fd, KEY_LEFTSHIFT, 1)
+    for _sym, code, modifier in name_key_sequence(text, send_enter=False, replace=replace):
+        modifier_code = KEY_LEFTCTRL if modifier == 'ctrl' else KEY_LEFTSHIFT
+        if modifier:
+            emit_key(fd, modifier_code, 1)
             sleep_fn(0.015)
-        emit_key(fd, code, 1)
+        try:
+            emit_key(fd, code, 1)
+            sleep_fn(0.02)
+            emit_key(fd, code, 0)
+            sleep_fn(0.015)
+        finally:
+            if modifier:
+                emit_key(fd, modifier_code, 0)
+                sleep_fn(0.015)
+    if send_enter:
+        sleep_fn(0.1)
+        emit_key(fd, KEY_ENTER, 1)
         sleep_fn(0.02)
-        emit_key(fd, code, 0)
-        sleep_fn(0.015)
-        if shift:
-            emit_key(fd, KEY_LEFTSHIFT, 0)
-            sleep_fn(0.015)
+        emit_key(fd, KEY_ENTER, 0)
 
 
 def type_via_libxtst(text, send_enter=False, delay=0.035, sleep_fn=time.sleep, replace=False):
@@ -356,24 +367,31 @@ def type_via_libxtst(text, send_enter=False, delay=0.035, sleep_fn=time.sleep, r
         if not shift_code:
             shift_code = 50
 
-        for sym, linux_code, need_shift in name_key_sequence(text, send_enter, replace):
+        for sym, linux_code, modifier in name_key_sequence(text, send_enter=send_enter, replace=replace):
+            modifier_code = shift_code
+            if modifier == 'ctrl':
+                modifier_code = int(x11.XKeysymToKeycode(dpy, 0xffe3)) or (KEY_LEFTCTRL + 8)
             code = int(x11.XKeysymToKeycode(dpy, sym))
+            if not code and modifier and chr(sym).isupper():
+                code = int(x11.XKeysymToKeycode(dpy, ord(chr(sym).lower())))
             if not code:
                 code = linux_code + 8
 
             if not code:
                 continue
 
-            if need_shift:
-                xtst.XTestFakeKeyEvent(dpy, shift_code, 1, 0)
+            if modifier:
+                xtst.XTestFakeKeyEvent(dpy, modifier_code, 1, 0)
                 sleep_fn(0.015)
-            xtst.XTestFakeKeyEvent(dpy, code, 1, 0)
-            sleep_fn(delay)
-            xtst.XTestFakeKeyEvent(dpy, code, 0, 0)
-            sleep_fn(delay)
-            if need_shift:
-                xtst.XTestFakeKeyEvent(dpy, shift_code, 0, 0)
-                sleep_fn(0.015)
+            try:
+                xtst.XTestFakeKeyEvent(dpy, code, 1, 0)
+                sleep_fn(delay)
+                xtst.XTestFakeKeyEvent(dpy, code, 0, 0)
+                sleep_fn(delay)
+            finally:
+                if modifier:
+                    xtst.XTestFakeKeyEvent(dpy, modifier_code, 0, 0)
+                    sleep_fn(0.015)
             x11.XFlush(dpy)
 
         x11.XSync(dpy, 0)
@@ -640,22 +658,26 @@ class OSKScreen:
                                kind, code, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
             self._request(self._xtest_opcode, 2, body, deadline)
 
-        for sym, linux_code, need_shift in name_key_sequence(text, send_enter, replace):
-            if sym in self._keysym_map:
-                code, need_shift = self._keysym_map[sym]
+        for sym, linux_code, modifier in name_key_sequence(text, send_enter=send_enter, replace=replace):
+            code, mapped_shift = self._keysym_map.get(sym, (linux_code + 8, modifier))
+            if modifier == 'ctrl':
+                modifier_code = self._keysym_map.get(0xffe3, (KEY_LEFTCTRL + 8, False))[0]
             else:
-                code = linux_code + 8
+                modifier = mapped_shift
+                modifier_code = self._shift_code
 
-            if need_shift:
-                send_key(self._shift_code, True)
+            if modifier:
+                send_key(modifier_code, True)
                 sleep_fn(0.015)
-            send_key(code, True)
-            sleep_fn(delay)
-            send_key(code, False)
-            sleep_fn(delay)
-            if need_shift:
-                send_key(self._shift_code, False)
-                sleep_fn(0.015)
+            try:
+                send_key(code, True)
+                sleep_fn(delay)
+                send_key(code, False)
+                sleep_fn(delay)
+            finally:
+                if modifier:
+                    send_key(modifier_code, False)
+                    sleep_fn(0.015)
             self._roundtrip(deadline)
 
         return True
@@ -886,15 +908,24 @@ def physical_devices(root='/sys/class/input'):
 
 
 def choose_pad(devices):
-    """Pick the GO-Super Gamepad (484b:1100), but accept any pad with the same
-    face-button/axis layout so a different revision does not disable the OSK."""
+    """Pick the GO-Super Gamepad (484b:1100), RG353V (484b:1101), retrogame_joypad,
+    or any compatible pad with face buttons and axes."""
     for device in devices:
         if (device[2], device[3]) == (0x484b, 0x1100) and bits_set(
                 device[4], PAD_A, PAD_B, PAD_X, PAD_Y) and bits_set(
                 device[5], ABS_X, ABS_Y):
             return device
     for device in devices:
-        if 'GO-Super' in device[1] and bits_set(device[4], PAD_A, PAD_B, PAD_X, PAD_Y):
+        if (device[2], device[3]) == (0x484b, 0x1101) and bits_set(
+                device[4], PAD_A, PAD_B, PAD_X, PAD_Y) and bits_set(
+                device[5], ABS_X, ABS_Y):
+            return device
+    for device in devices:
+        if any(k in device[1] for k in ('GO-Super', 'Gamepad', 'retrogame_joypad')) and bits_set(
+                device[4], PAD_A, PAD_B, PAD_X, PAD_Y):
+            return device
+    for device in devices:
+        if bits_set(device[4], PAD_A, PAD_B) and bits_set(device[5], ABS_X, ABS_Y):
             return device
     return None
 
@@ -931,36 +962,46 @@ class PadReader:
                         if code in PAD_BUTTON_ACTIONS:
                             acts.append(PAD_BUTTON_ACTIONS[code])
             elif kind == EV_ABS:
-                # Analog stick threshold detection with debouncing
-                if code == ABS_X:
-                    if value > 16000 and self.stick_x != 1:
+                if code in (ABS_X, 0x10):  # ABS_X, ABS_HAT0X
+                    if code == 0x10:
+                        val_dir = 1 if value > 0 else (-1 if value < 0 else 0)
+                    else:
+                        val_dir = 1 if value > 16000 else (-1 if value < -16000 else 0)
+                    if val_dir == 1 and self.stick_x != 1:
                         acts.append('right')
                         self.stick_x = 1
-                    elif value < -16000 and self.stick_x != -1:
+                    elif val_dir == -1 and self.stick_x != -1:
                         acts.append('left')
                         self.stick_x = -1
-                    elif -8000 < value < 8000:
+                    elif val_dir == 0:
                         self.stick_x = 0
-                elif code == ABS_Y:
-                    if value > 16000 and self.stick_y != 1:
+                elif code in (ABS_Y, 0x11):  # ABS_Y, ABS_HAT0Y
+                    if code == 0x11:
+                        val_dir = 1 if value > 0 else (-1 if value < 0 else 0)
+                    else:
+                        val_dir = 1 if value > 16000 else (-1 if value < -16000 else 0)
+                    if val_dir == 1 and self.stick_y != 1:
                         acts.append('down')
                         self.stick_y = 1
-                    elif value < -16000 and self.stick_y != -1:
+                    elif val_dir == -1 and self.stick_y != -1:
                         acts.append('up')
                         self.stick_y = -1
-                    elif -8000 < value < 8000:
+                    elif val_dir == 0:
                         self.stick_y = 0
         return acts
 
 
 def is_hotkey(kind, code, value, held_keys):
     """FN must be held before X, matching gptokeyb's guide hotkey."""
-    return kind == EV_KEY and code == PAD_X and value == 1 and PAD_GUIDE in held_keys
+    is_guide_down = bool(held_keys & {PAD_GUIDE, 0x13c})
+    return kind == EV_KEY and code == PAD_X and value == 1 and is_guide_down
 
 
 def is_game_kill_hotkey(kind, code, value, held_keys):
     """Recognize FN+SELECT without treating ordinary SELECT as a kill request."""
-    return kind == EV_KEY and code == PAD_SELECT and value == 1 and PAD_GUIDE in held_keys
+    is_guide_down = bool(held_keys & {PAD_GUIDE, 0x13c})
+    is_select = code in (PAD_SELECT, 0x13a)
+    return kind == EV_KEY and is_select and value == 1 and is_guide_down
 
 
 def _proc_identity(pid):
@@ -1069,7 +1110,7 @@ def run_osk_loop(screen, pad_reader, model, sleep_fn=time.sleep, stop_fn=lambda:
 
 
 def show_osk(pfd=None, ufd_keyboard=None, initial_text='', max_len=MAX_NAME,
-             stop_fn=lambda: False):
+             stop_fn=lambda: False, replace=True):
     """Collect a name, hide the overlay, and type into the selected MM6 field."""
     close_pfd = False
     if pfd is None:
@@ -1110,7 +1151,7 @@ def show_osk(pfd=None, ufd_keyboard=None, initial_text='', max_len=MAX_NAME,
             typed = False
             # 1. Direct X11 wire protocol XTEST over existing connection
             try:
-                typed = screen.type_string(confirmed_name, send_enter=True, replace=True)
+                typed = screen.type_string(confirmed_name, send_enter=True, replace=replace)
                 if typed:
                     log('Replaced name + Enter: %d characters via XTEST' % len(confirmed_name))
             except Exception as err:
@@ -1123,7 +1164,7 @@ def show_osk(pfd=None, ufd_keyboard=None, initial_text='', max_len=MAX_NAME,
             if not typed:
                 time.sleep(0.2)
                 try:
-                    typed = type_via_libxtst(confirmed_name, send_enter=True, replace=True)
+                    typed = type_via_libxtst(confirmed_name, send_enter=True, replace=replace)
                     if typed:
                         log('Replaced name + Enter: %d characters via libXtst' % len(confirmed_name))
                 except Exception as err:
@@ -1138,7 +1179,7 @@ def show_osk(pfd=None, ufd_keyboard=None, initial_text='', max_len=MAX_NAME,
                         close_kfd = True
                     if kfd is not None:
                         time.sleep(0.3)
-                        type_string(kfd, confirmed_name, send_enter=True, replace=True)
+                        type_string(kfd, confirmed_name, send_enter=True, replace=replace)
                         time.sleep(0.3)
                         typed = True
                         log('Replaced name + Enter: %d characters via uinput' % len(confirmed_name))

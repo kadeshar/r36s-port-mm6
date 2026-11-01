@@ -1,0 +1,7 @@
+Place your legal Might and Magic VI game files in this directory:
+- MM6.exe
+- data/
+- Sounds/
+- Anims/ (optional intro/cutscene videos)
+- MSS32A.dll / MSS32.dll
+- audiere.dll (optional)

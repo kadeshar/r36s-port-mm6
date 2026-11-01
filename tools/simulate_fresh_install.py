@@ -93,14 +93,16 @@ if not dry_run:
         shutil.copy2(full, dest)
     log(f"Backup completed successfully ({len(found_saves)} files saved)")
 
-# 4. Clean runtime logs and stale session locks (DO NOT touch saves or gamedata)
+# 4. Clean runtime logs, stamps and stale session locks (DO NOT touch saves or user game assets)
 log_patterns = [
     os.path.join(port_dir, "*.log"),
     os.path.join(port_dir, "*.log.old"),
+    os.path.join(port_dir, "*.stamp"),
     os.path.join(port_dir, "log.txt"),
     os.path.join(port_dir, "log.txt.old"),
     os.path.join(port_dir, "logs", "*.log"),
     os.path.join(port_dir, "logs", "*.log.old"),
+    os.path.join(port_dir, "logs", "*.stamp"),
     os.path.join(port_dir, "freeze-dumps", "*"),
 ]
 
@@ -116,6 +118,17 @@ for pattern in log_patterns:
             except Exception as e:
                 log(f"Notice: could not remove {item}: {e}")
 
+# Clean stale compatibility/wrapper DLLs from gamedata (these are staged dynamically in volatile work)
+for compat_name in ('ddraw.dll', 'ddraw.ini', 'dsound.dll', 'dsoal-aldrv.dll', 'openal.ini'):
+    compat_path = os.path.join(port_dir, "gamedata", compat_name)
+    if os.path.isfile(compat_path):
+        log(f"Removing staged compatibility file from gamedata: {compat_path}")
+        if not dry_run:
+            try:
+                os.remove(compat_path)
+            except Exception as e:
+                log(f"Notice: could not remove {compat_path}: {e}")
+
 # 5. Reset $HOME/.local/share/mm6-r36s runtime artifacts (protecting saves)
 if os.path.isdir(home_state):
     log(f"Cleaning runtime artifacts in home state: {home_state}")
@@ -124,6 +137,8 @@ if os.path.isdir(home_state):
         "menu.conf",
         "wineprefix",
         ".initialized",
+        ".registry_verified",
+        "runtime-verify.stamp",
         "box86-mm6-signal-safe-20261024",
         "pulse-state",
         "pulseaudio-17",

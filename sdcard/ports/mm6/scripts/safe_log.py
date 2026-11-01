@@ -19,7 +19,7 @@ def validate_event(value):
         if isinstance(item, str):
             if len(item) > 64 or not _SAFE.fullmatch(item):
                 return False
-        elif type(item) is not int or not 0 <= item <= 1000000:
+        elif type(item) is not int or not 0 <= item <= 36000000:
             return False
     return True
 

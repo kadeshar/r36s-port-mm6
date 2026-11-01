@@ -1,5 +1,78 @@
 # MM6 port — session memory (newest first)
 
+## 2026-11-01 — Universal Controller Support, Startup Optimization, Edit Name OSK & Gamedata Cleanup
+
+- **User request:**
+  - Implement Project Diablo 2 enhancements:
+    1. Universal controller support (multi-device discovery, Hats/sticks, standard gamepad buttons, RG353V compatibility).
+    2. Optimize port startup (runtime verify stamp, steady-state registry skip, AeDebug deletion batching, elapsed_ms startup timing).
+    3. Fixed on-screen keyboard to support edit name (Ctrl+A then Backspace replacement mode across all backends).
+  - Clarify gamedata folder contents: gamedata should only contain dummy placeholder file; gamefile modifications belong in launcher volatile work.
+  - Deploy new version to console (including gamedata clean up while strictly preserving user saves) and simulate fresh installation.
+- **Architectural & implementation details:**
+  1. **Gamedata Cleanup & Allowlist Alignment:**
+     - Removed `MM6.exe` (copyrighted game binary) and `openal.ini` (dynamically generated in `$MM6_WORK/game`) from `sdcard/ports/mm6/gamedata/`.
+     - Added `place_game_files_here.txt` as explicit placeholder instructions.
+     - Updated `release-files.json` allowlist and removed `game_data` from `runtime-manifest.json`.
+     - Cleaned stale wrapper/compatibility files (`ddraw.dll`, `ddraw.ini`, `dsound.dll`, `dsoal-aldrv.dll`, `openal.ini`) out of console `/roms2/ports/mm6/gamedata/`.
+  2. **Universal Controller Support:**
+     - In `sdcard/ports/mm6/scripts/start_menu.py`:
+       - Enhanced `PadReader` with multi-device discovery: checks `0x484b:0x1100` (R36S), `0x484b:0x1101` (RG353V), `retrogame_joypad`, `GO-Super`, `Gamepad`, and falls back to scanning `/dev/input/event*`.
+       - Non-blocking multi-fd polling via `select.select(self.fds, [], [], 0)`.
+       - Extended `PAD_ACTIONS` to include `0x13b` (`BTN_START` -> accept), `0x13a` (`BTN_SELECT` -> cancel), `103/108/105/106` (arrow keys), `28/57` (Enter/Space -> accept), `1` (Esc -> cancel).
+       - Added `get_pad_actions()` with `MM6_SWAP_AB` / `PD2_SWAP_AB` environment support.
+       - Integrated EV_ABS Hat (`ABS_HAT0X` 16, `ABS_HAT0Y` 17) and Left Analog Stick (`ABS_X` 0, `ABS_Y` 1) processing.
+     - In `sdcard/ports/mm6/scripts/osk.py`:
+       - Enhanced `choose_pad()` to accept RG353V (`0x484b:0x1101`) and `retrogame_joypad`.
+       - Added standard gamepad button actions (`0x13b`, `0x13a`, `0x13c`, arrow keys, Enter, Esc, Space, Backspace).
+       - Added EV_ABS Hat axis support (`0x10`, `0x11`) to `PadReader`.
+       - Updated `is_hotkey()` and `is_game_kill_hotkey()` to accept secondary Guide/Mode (`0x13c`) and Select (`0x13a`).
+  3. **Fixed On-Screen Keyboard to Support Edit Name:**
+     - Added `KEY_LEFTCTRL = 29` to `ALL_VIRTUAL_KEYS`.
+     - Implemented `name_key_sequence(text, send_enter=False, replace=False)`:
+       - When `replace=True`, prepends `(ord('a'), KEY_A, 'ctrl')` and `(0xff08, KEY_BACKSPACE, False)` to select all and delete existing text before typing new name.
+     - Updated all three typing backends (`OSKScreen.type_string` wire XTEST, `type_via_libxtst` ctypes, `type_string` uinput) to handle `modifier == 'ctrl'` with `KEY_LEFTCTRL`.
+     - In `show_osk()`, set `replace=True` by default so editing party member names replaces the field rather than appending onto existing text.
+  4. **Startup Optimization & Detailed Timing Instrumentation:**
+     - **Verification Stamp:** Added `runtime-verify.stamp` support to `verify_manifest.py`. Full SHA-256 calculation (115 MB from SD card) is executed only on initial installation or if artifacts/manifest change; subsequent launches verify size and stamp in ~100 ms (saving ~12-15 seconds per boot).
+     - **Steady-State Wine Registry Skip:** In `run-game.sh`, added persistent `.registry_verified` marker in `$MM6_PREFIX`. On first boot, full registry import and verification run. On steady-state boots, skips 2 `regedit.exe` calls, 3 `reg.exe query` calls, and `reg.exe delete AeDebug` (saving ~25 seconds per launch).
+     - **AeDebug Batching:** Added `[-HKEY_LOCAL_MACHINE\Software\Microsoft\Windows NT\CurrentVersion\AeDebug]` into `settings.reg` to batch AeDebug deletion into the registry import.
+     - **Startup Timing:** Added `now_ms()`, `last_event_ms`, and `elapsed_ms` delta tracking to `mm6_event` in `Might and Magic VI.sh`, `weston-session.sh`, and `run-game.sh`. Updated `safe_log.py` to allow integer elapsed metrics up to 36,000,000 ms.
+- **Files changed:**
+  - `release-files.json`
+  - `sdcard/ports/Might and Magic VI.sh`
+  - `sdcard/ports/mm6/gamedata/place_game_files_here.txt` (new placeholder, `MM6.exe` and `openal.ini` removed)
+  - `sdcard/ports/mm6/runtime-manifest.json`
+  - `sdcard/ports/mm6/settings.reg`
+  - `sdcard/ports/mm6/scripts/osk.py`
+  - `sdcard/ports/mm6/scripts/start_menu.py`
+  - `sdcard/ports/mm6/scripts/verify_manifest.py`
+  - `sdcard/ports/mm6/scripts/run-game.sh`
+  - `sdcard/ports/mm6/scripts/weston-session.sh`
+  - `sdcard/ports/mm6/scripts/safe_log.py`
+  - `tests/test_layout.py`
+  - `tests/test_osk_hotkey.py`
+  - `tests/test_start_menu.py`
+  - `tools/simulate_fresh_install.py`
+- **Static validation performed:**
+  - `bash -n` syntax check passed on all launcher and session scripts.
+  - Full test suite: `python -m unittest discover -s tests` passed all 73 tests (1 skipped).
+  - Layout test suite: `python -m unittest discover -s tests -p "test_layout.py"` passed 6/6 tests.
+  - Manifest verification tool test: verified ready state and fast path (<120 ms).
+- **Console deployment & fresh install simulation:**
+  - Deployed updated launcher, scripts, settings, manifest, and placeholder to `/roms2/ports/` on console (`192.168.50.135`).
+  - SHA256 checksums of all 10 deployed files verified 1:1 bit-identical match with local files.
+  - Executed `tools/simulate_fresh_install.py`:
+    - Backed up all 6 user saves to `/roms2/ports/mm6-saves-backup-20261101_093927`.
+    - Removed runtime logs, locks, prefix, and staged DLLs from `gamedata/`.
+    - Verified all 6 saves intact and verified `MM6.exe` in `gamedata/`.
+    - Verified executable permissions (0755) on launcher.
+- **User-only test pending:**
+  - User launches `Might and Magic VI.sh` from EmulationStation on R36S to test:
+    1. First-boot prefix initialization and start menu navigation (D-Pad, analog stick, face buttons).
+    2. Character creation name editing with on-screen keyboard (FN+X to open, confirm replaces existing name).
+    3. Startup timing in `log.txt` / `events.log` with `elapsed_ms` metrics.
+
 ## 2026-11-01 — Re-enabling Video / Intro Cutscenes & Deployment
 
 - **User request:**

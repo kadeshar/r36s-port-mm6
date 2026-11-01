@@ -12,6 +12,22 @@ ALIAS="/run/mm6-r36s-$BASHPID"
 seat_pid=; weston_pid=; app_pid=; alias_mounted=0; alias_created=0; tmp_mounted=0; run_mounted=0; host_run_mounted=0
 mm6_game_mounted=0; mm6_saves_mounted=0; MM6_GAME_DIR=; MM6_WORK=
 
+SOURCE_DIR=$(dirname "$0")
+last_event_ms=
+now_ms() {
+  local t
+  t=$(date +%s%3N 2>/dev/null)
+  [[ "$t" =~ ^[0-9]+$ ]] || t=$(( $(date +%s) * 1000 ))
+  printf '%s' "$t"
+}
+mm6_event() {
+  local t e=''
+  t=$(now_ms)
+  if [[ -n "${last_event_ms:-}" ]]; then e=',"elapsed_ms":'$(( t - last_event_ms )); fi
+  last_event_ms=$t
+  printf 'MM6_EVENT {%s%s}\n' "$1" "$e"
+}
+
 source "$MM6_PORT/scripts/private-namespace.sh" || exit 2
 
 stop_pid() {

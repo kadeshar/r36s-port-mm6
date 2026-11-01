@@ -126,6 +126,59 @@ class StartMenuTests(unittest.TestCase):
         finally:
             start_menu.load_config = orig_load
 
+    def test_universal_pad_actions(self):
+        actions = start_menu.get_pad_actions()
+        # Standard buttons: BTN_START (0x13b), BTN_SELECT (0x13a), keyboard arrows (103, 108, 105, 106)
+        self.assertEqual(actions[0x13b], 'accept')
+        self.assertEqual(actions[0x13a], 'cancel')
+        self.assertEqual(actions[103], 'up')
+        self.assertEqual(actions[108], 'down')
+        self.assertEqual(actions[105], 'left')
+        self.assertEqual(actions[106], 'right')
+        self.assertEqual(actions[28], 'accept')  # Enter
+        self.assertEqual(actions[1], 'cancel')   # Esc
+
+    def test_swap_ab_support(self):
+        orig_env = os.environ.get('MM6_SWAP_AB')
+        try:
+            os.environ['MM6_SWAP_AB'] = '1'
+            actions = start_menu.get_pad_actions()
+            self.assertEqual(actions[0x131], 'cancel')
+            self.assertEqual(actions[0x130], 'accept')
+        finally:
+            if orig_env is None:
+                os.environ.pop('MM6_SWAP_AB', None)
+            else:
+                os.environ['MM6_SWAP_AB'] = orig_env
+
+    def test_pad_reader_hat_and_stick_processing(self):
+        reader = start_menu.PadReader.__new__(start_menu.PadReader)
+        reader.actions_map = start_menu.get_pad_actions()
+        reader.held = set()
+        reader.stick_x = 0
+        reader.stick_y = 0
+        event = start_menu.EVENT
+
+        # D-pad Hat input: ABS_HAT0X (16), ABS_HAT0Y (17)
+        self.assertEqual(reader._process_data(event.pack(0, 0, 3, 16, -1)), ['left'])
+        self.assertEqual(reader._process_data(event.pack(0, 0, 3, 16, 0)), [])
+        self.assertEqual(reader._process_data(event.pack(0, 0, 3, 16, 1)), ['right'])
+        self.assertEqual(reader._process_data(event.pack(0, 0, 3, 16, 0)), [])
+        self.assertEqual(reader._process_data(event.pack(0, 0, 3, 17, -1)), ['up'])
+        self.assertEqual(reader._process_data(event.pack(0, 0, 3, 17, 0)), [])
+        self.assertEqual(reader._process_data(event.pack(0, 0, 3, 17, 1)), ['down'])
+        self.assertEqual(reader._process_data(event.pack(0, 0, 3, 17, 0)), [])
+
+        # Analog Stick: ABS_X (0), ABS_Y (1)
+        self.assertEqual(reader._process_data(event.pack(0, 0, 3, 0, -20000)), ['left'])
+        self.assertEqual(reader._process_data(event.pack(0, 0, 3, 0, 0)), [])
+        self.assertEqual(reader._process_data(event.pack(0, 0, 3, 0, 20000)), ['right'])
+        self.assertEqual(reader._process_data(event.pack(0, 0, 3, 0, 0)), [])
+        self.assertEqual(reader._process_data(event.pack(0, 0, 3, 1, -20000)), ['up'])
+        self.assertEqual(reader._process_data(event.pack(0, 0, 3, 1, 0)), [])
+        self.assertEqual(reader._process_data(event.pack(0, 0, 3, 1, 20000)), ['down'])
+        self.assertEqual(reader._process_data(event.pack(0, 0, 3, 1, 0)), [])
+
 
 if __name__ == '__main__':
     unittest.main()
