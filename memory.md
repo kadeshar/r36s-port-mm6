@@ -1,5 +1,125 @@
 # MM6 port — session memory (newest first)
 
+## 2026-11-01 — Re-enabling Video / Intro Cutscenes & Deployment
+
+- **User request:**
+  - Movie was originally disabled (`-nomovie`) because it was suspected of freezing the game. Now that the audio thread freeze (Mss32a SuspendThread/ResumeThread signal delivery) has been permanently resolved with the signal-safe wrapper, re-enable video playback and deploy to console.
+- **Changes applied:**
+  - In `sdcard/ports/mm6/scripts/run-game.sh`:
+    - Removed `-nomovie` CLI argument from `MM6.exe` launch command (`setsid "${box_env[@]}" "$MM6_BOX" "$MM6_WINE/bin/wine" explorer.exe /desktop=MM6,640x480 "C:\MM6\MM6.exe" &`).
+    - Added case-folding symlink alias for `Anims`/`anims` directory in volatile stage `$MM6_GAME_STAGE` for instantaneous resolution.
+    - Added video assets presence checks (`Anims1.vid`, `Anims2.vid`, `SmackW32.dll`) to session header diagnostics and emitted `video_assets` event.
+  - In `tests/test_game_lifecycle.py`:
+    - Added unit test `test_video_enabled_launch_contract` asserting `-nomovie` is absent and `MM6.exe` launch command and video assets event are present.
+- **Static validation performed:**
+  - `bash -n` syntax check passed on all scripts.
+  - Test suite: `python -B -m unittest discover -s tests` passed 66 tests (1 skipped).
+- **Console deployment:**
+  - Deployed updated `sdcard/ports/mm6/scripts/run-game.sh` to `/roms2/ports/mm6/scripts/run-game.sh` on console (`192.168.50.135`).
+  - Remote SHA256 verified: `e6a9b03d66a3ce46030185b7b9250ea83bd841a8fb9c9bd61e0aa6004cf3b517`.
+  - Executable permissions verified (0755).
+- **User-only test pending:**
+  - User launches MM6 on console to verify intro video/cutscene playback (3DO logo, New World Computing logo, game cinematic intro) with synchronized audio, and in-game controls (Space/Esc/Enter to skip).
+
+## 2026-11-01 — First-Boot Wine Prefix Initialization Timeout Fix & Fresh Installation Reset
+
+- **User request:**
+  - Port crashed while installation / first boot after fresh install simulation. Fix that, deploy, and simulate fresh installation again.
+- **Root cause analysis:**
+  - Console logs (`log.txt`, `events.log`) showed:
+    `[2026-11-01T07:36:59Z] staged_sha256 file=MSS32A.dll ...`
+    `[2026-11-01T07:37:30Z] registry_setup_failed`
+    `[MM6] Registry setup/verification failed; refusing to launch`
+  - Exactly 31 seconds after `run-game.sh` started `timeout -k 2s 30s "${box_env[@]}" "$MM6_BOX" "$MM6_WINE/bin/wine" regedit.exe /s "$registry_file"`, `timeout` sent SIGTERM/SIGKILL (exit code 124) because `system.reg` / `wineboot --init` was still in progress.
+  - On fresh installation or reset, `$MM6_PREFIX` (`/home/ark/.local/share/mm6-r36s/wineprefix`) is completely empty. When Wine runs `regedit.exe`, it internally triggers full `wineboot --init` to construct `system.reg`, `user.reg`, `userdef.reg`, and Windows directory hierarchy under Box86 dynarec emulation on the RK3326 Cortex-A35 (quad 1.3GHz CPU).
+  - This initial `wineboot` takes ~45–50 seconds on RK3326. The 30-second timeout killed Wine right as `system.reg` reached 1.37MB and `user.reg` was being initialized (11KB), corrupting the prefix and failing the launch.
+- **Architectural fix:**
+  - In `sdcard/ports/mm6/scripts/run-game.sh`:
+    - Added dedicated first-boot prefix initialization check: `if [[ ! -f "$MM6_PREFIX/.initialized" ]]; then`
+    - If `.initialized` is absent and a broken `system.reg` exists from an aborted launch, cleans the partial prefix and recreates dosdevices links cleanly.
+    - Executes `timeout -k 5s 120s "${box_env[@]}" "$MM6_BOX" "$MM6_WINE/bin/wine" wineboot --init` with a generous 120s timeout (more than double what RK3326 needs).
+    - Waits for wineserver registry sync: `timeout -k 2s 15s "${box_env[@]}" "$MM6_BOX" "$MM6_WINE/bin/wineserver" -w 2>/dev/null || true`.
+    - Re-verifies `ln -sf "$MM6_GAME_STAGE" "$MM6_PREFIX/drive_c/MM6"`.
+    - Touches `$MM6_PREFIX/.initialized`.
+    - Logs `wine_prefix_init_start` and `wine_prefix_init_done` events.
+    - Increased `regedit.exe /s "$registry_file"` loop timeout from 30s to 60s (`timeout -k 2s 60s`).
+    - Steady-state launches skip the `wineboot` check completely (takes 0ms).
+- **Files changed:**
+  - `sdcard/ports/mm6/scripts/run-game.sh`
+  - `tools/simulate_fresh_install.py`
+  - `tests/test_audio_setup.py`
+- **Static validation performed:**
+  - `bash -n` syntax check passed on all shell scripts.
+  - Added unit test `test_prefix_init_contract` in `tests/test_audio_setup.py`.
+  - Ran `python -B -m unittest discover -s tests`: 65 tests passed (1 skipped).
+- **Console deployment & fresh install simulation:**
+  - Deployed updated `run-game.sh` to `/roms2/ports/mm6/scripts/run-game.sh` on console `192.168.50.135`.
+  - SHA256 verified match: `d0ee71de014e683ca81d223ffffdbe175b8c067ec41ff05f93b66703e194b238`.
+  - Executed `python tools/simulate_fresh_install.py`:
+    - Verified all 6 user saves intact and backed up to `/roms2/ports/mm6-saves-backup-20261101_084521`.
+    - Cleaned corrupted prefix and stale session state.
+    - Verified `gamedata/MM6.exe` and launcher permissions (0755).
+- **User-only test pending:**
+  - User launches `Might and Magic VI.sh` from EmulationStation on R36S to test first-boot initialization and gameplay.
+
+## 2026-11-01 — Port Versioning 1.0-test.1, Audio Menu Option Removal & Fresh Install Simulation
+
+- **User request:**
+  - Remove option to change audio mode from the startup menu and launcher (since "AUDIO: ON (STOCK BOX86)" is the permanently fixed and working audio path).
+  - Clean up unused files and obsolete code (signal-safe Box86 binary, PulseAudio archive & scripts, settings-audio-off.reg).
+  - Add port versioning (`1.0-test.1`) across launcher and port manifest files, matching Project Diablo 2 port conventions.
+  - Simulate fresh installation and deploy new version on console.
+- **Architectural changes & code cleanup:**
+  - **Single stock audio profile:** Stock Box86 (`GLIBC_2.17` time32, smooth 1 ms timer ticks) + DSOAL (`dsoal-aldrv.dll` + OpenAL Soft over WinMM -> ALSA 48 kHz dmix) + volatile-patched `MSS32A.dll` (no `SuspendThread`/`ResumeThread` signals) is now the exclusive and permanent runtime audio path.
+  - **Start menu streamlined to 3 rows:**
+    - Row 0: `PERF OVERLAY: <OFF | LEVEL 1..4>`
+    - Row 1: `START GAME` (default focus)
+    - Row 2: `EXIT TO SYSTEM`
+    - Removed `AUDIO_MODES`, `AUDIO_LABELS`, and audio mode cycling.
+  - **Version subtitle:** Centered `R36S PORT 1.0-TEST.1` displayed in header at y=60 in `menu_x11.py` and `start_menu.py`.
+  - **Launcher version events:** Emits `MM6_EVENT {"event":"phase","phase":"preflight","port_version":"1.0-test.1","runtime_version":"8.0"}` and logs `port_version=1.0-test.1` in `Might and Magic VI.sh`, `weston-session.sh`, and `run-game.sh`.
+  - **Manifests pinned:** `runtime-manifest.json` updated with `"port_version": "1.0-test.1"` and `"runtime_version": "8.0"`.
+  - **Deleted obsolete assets:**
+    - `sdcard/ports/mm6/runtime/box86-mm6-signal-safe-20261024` (7.4 MB deleted; had glibc 2.34 `tv_nsec=0` timer truncation).
+    - `sdcard/ports/mm6/runtime/pulseaudio-17-arm64.tar.gz` (2.3 MB deleted; unused).
+    - `sdcard/ports/mm6/scripts/audio-pulse.sh` and `sdcard/ports/mm6/scripts/tests/audio-pulse-smoke.sh` (deleted).
+    - `sdcard/ports/mm6/settings-audio-off.reg` (deleted; audio is permanently ON).
+- **Files changed:**
+  - `sdcard/ports/Might and Magic VI.sh`
+  - `sdcard/ports/mm6/runtime-manifest.json`
+  - `sdcard/ports/mm6/scripts/start_menu.py`
+  - `sdcard/ports/mm6/scripts/menu_x11.py`
+  - `sdcard/ports/mm6/scripts/run-game.sh`
+  - `sdcard/ports/mm6/scripts/weston-session.sh`
+  - `release-files.json`
+  - `tests/test_start_menu.py`
+  - `tests/test_audio_setup.py`
+  - `tests/test_layout.py`
+  - `tools/simulate_fresh_install.py` (new fresh installation reset & integrity verification tool)
+- **Static validation performed:**
+  - Shell syntax checks: `bash -n` on `Might and Magic VI.sh`, `weston-session.sh`, and `run-game.sh` passed clean.
+  - Python compilation: `py_compile` on all modified Python scripts passed clean.
+  - Line endings: Verified pure LF on all scripts.
+  - Manifest verification: `verify_manifest.py` passed with 9 artifacts verified.
+  - Unit test suite: `python -B -m unittest discover -s tests` passed 64 tests (1 skipped).
+- **Fresh installation simulation:**
+  - Created `tools/simulate_fresh_install.py` with automatic save backup, runtime artifact cleaning, and post-reset asset integrity checks.
+  - Executed on console `192.168.50.135`:
+    - Backed up 6 user saves (`autosave.mm6`, `save000.mm6`, `save001.mm6` in `Saves`/`saves`) to `/roms2/ports/mm6-saves-backup-20261101_083309`.
+    - Cleaned old logs, old freeze dumps, and stale state from `/roms2/ports/mm6/` and `/home/ark/.local/share/mm6-r36s/`.
+    - Preserved 100% of game assets and user saves without modification.
+    - Verified `MM6.exe` and launcher permissions (0755).
+- **Console deployment:**
+  - Backed up existing console files to `/roms2/ports/mm6/backup-pre-1.0-test.1-20261101/`.
+  - Deployed `Might and Magic VI.sh`, `runtime-manifest.json`, `start_menu.py`, `menu_x11.py`, `run-game.sh`, and `weston-session.sh`.
+  - Removed obsolete files from console (`box86-mm6-signal-safe-20261024`, `pulseaudio-17-arm64.tar.gz`, `audio-pulse.sh`, `scripts/tests`, `settings-audio-off.reg`).
+  - Remote SHA256 hashes matched local files byte-for-byte.
+  - Remote manifest verification and `py_compile` confirmed 100% ready.
+- **User-only test pending:**
+  - Launch Might and Magic VI from EmulationStation.
+  - Verify startup menu displays `R36S PORT 1.0-TEST.1` subtitle, default focus on `START GAME`, and only `PERF OVERLAY` option.
+  - Launch game and verify gameplay runs at 25–30 FPS with music, character voices, and sound effects.
+
 ## 2026-10-31 — THE 2 FPS (500 ms) MYSTERY CRACKED: Signal-Safe Box86 glibc 2.34 __clock_gettime64 timespec truncation (tv_nsec=0)
 
 - **User request / feedback:** "Nope, still 2 FPS in game" (under `AUDIO: ON (SIGNAL-SAFE BOX86)`).

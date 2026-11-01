@@ -3,6 +3,9 @@
 umask 077
 ulimit -c 0
 
+PORT_VERSION="1.0-test.1"
+RUNTIME_VERSION="8.0"
+
 BASE=$(cd -- "$(dirname -- "$0")" && pwd -P) || exit 1
 export MM6_PORT="$BASE/mm6"
 export MM6_LOG_DIR="$MM6_PORT/logs"
@@ -11,7 +14,8 @@ mkdir -p "$MM6_LOG_DIR" || exit 1
 mm6_log() {
   printf '[%s] %s\n' "$(date -u +'%Y-%m-%dT%H:%M:%SZ')" "$*" >> "$MM6_LOG_DIR/launcher.log"
 }
-mm6_log "launcher_start pid=$$ uid=$(id -u) port=$MM6_PORT"
+mm6_log "launcher_start pid=$$ uid=$(id -u) port=$MM6_PORT port_version=$PORT_VERSION"
+printf 'MM6_EVENT {"event":"phase","phase":"preflight","port_version":"%s","runtime_version":"%s"}\n' "$PORT_VERSION" "$RUNTIME_VERSION"
 [[ $(id -u) != 0 ]] || { mm6_log 'refuse_root_launcher'; exit 1; }
 
 XDG_DATA_HOME=${XDG_DATA_HOME:-$HOME/.local/share}
@@ -94,12 +98,6 @@ if [[ -z "${MM6_BOX:-}" || ! -x "${MM6_BOX:-}" ]]; then
     chmod 755 "$MM6_BOX"
   fi
 fi
-if [[ -f "$MM6_PORT/runtime/box86-mm6-signal-safe-20261024" ]]; then
-  if [[ ! -x "$MM6_STATE/box86-mm6-signal-safe-20261024" || $(stat -c %s "$MM6_STATE/box86-mm6-signal-safe-20261024" 2>/dev/null) != $(stat -c %s "$MM6_PORT/runtime/box86-mm6-signal-safe-20261024" 2>/dev/null) ]]; then
-    cp -f "$MM6_PORT/runtime/box86-mm6-signal-safe-20261024" "$MM6_STATE/box86-mm6-signal-safe-20261024"
-    chmod 755 "$MM6_STATE/box86-mm6-signal-safe-20261024"
-  fi
-fi
 [[ -d "${MM6_WINE:-}" && -x "${MM6_BOX:-}" ]] || { mm6_log "runtime_missing wine=${MM6_WINE:-unset} box=${MM6_BOX:-unset}"; exit 1; }
 mm6_log "runtime_selected wine=$MM6_WINE box=$MM6_BOX"
 
@@ -126,7 +124,7 @@ trap mm6_cleanup EXIT INT TERM
 
 "${SUDO[@]}" unshare --mount --propagation private setsid env \
   PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${PATH:-}" \
-  MM6_PORT="$MM6_PORT" MM6_LOG_DIR="$MM6_LOG_DIR" MM6_RUN="$MM6_RUN" MM6_WESTON="$MM6_WESTON" MM6_USER="$MM6_USER" MM6_HOME="$MM6_HOME" MM6_STATE="$MM6_STATE" \
+  MM6_PORT="$MM6_PORT" MM6_PORT_VERSION="$PORT_VERSION" MM6_LOG_DIR="$MM6_LOG_DIR" MM6_RUN="$MM6_RUN" MM6_WESTON="$MM6_WESTON" MM6_USER="$MM6_USER" MM6_HOME="$MM6_HOME" MM6_STATE="$MM6_STATE" \
   MM6_WINE="$MM6_WINE" MM6_BOX="$MM6_BOX" MM6_PREFIX="$MM6_PREFIX" \
   MM6_GPTOKEYB="$MM6_GPTOKEYB" MM6_CONTROLLER_CONFIG="$MM6_CONTROLLER_CONFIG" MM6_PARENT_MNT_NS="$MM6_PARENT_MNT_NS" MM6_HOST_NATIVE_LIBS="${LD_LIBRARY_PATH:-}" \
   bash "$MM6_PORT/scripts/weston-session.sh" & runner_pid=$!

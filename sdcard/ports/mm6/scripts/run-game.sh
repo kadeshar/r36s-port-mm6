@@ -1,19 +1,20 @@
 #!/bin/bash
 set -u
 # Reject explicit invalid selections before logs, staging, or any runtime work.
-export MM6_AUDIO_MODE="${MM6_AUDIO_MODE-disabled}"
+export MM6_AUDIO_MODE="${MM6_AUDIO_MODE-alsa}"
 case "$MM6_AUDIO_MODE" in
-  disabled|alsa|alsa_safe) ;;
-  *) echo '[MM6] Invalid audio mode (expected disabled, alsa, or alsa_safe)' >&2; exit 1 ;;
+  alsa) ;;
+  *) echo '[MM6] Invalid audio mode (expected alsa)' >&2; exit 1 ;;
 esac
 ulimit -c 0
 export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${PATH:-}"
+export PORT_VERSION="${MM6_PORT_VERSION:-1.0-test.1}"
 
 # Log stdout and stderr — truncate to avoid multi-hundred-MB accumulation
 # Keep the old log for exactly one session rollover
 [[ -f "$MM6_PORT/log.txt" ]] && mv -f "$MM6_PORT/log.txt" "$MM6_PORT/log.txt.old"
 exec >> "$MM6_PORT/log.txt" 2>&1
-echo "=== MM6 Session Started: $(date) ==="
+echo "=== MM6 Session Started: $(date) (version: $PORT_VERSION) ==="
 
 export HOME="$MM6_HOME"
 export WINEPREFIX="$MM6_PREFIX"
@@ -80,6 +81,11 @@ if [[ ! -e "$MM6_GAME_STAGE/MM6.ini" && ! -e "$MM6_GAME_STAGE/mm6.ini" ]]; then
   chmod 600 "$MM6_WORK/MM6.ini" || exit 1
   ln -s -- "$MM6_WORK/MM6.ini" "$MM6_GAME_STAGE/MM6.ini" || { echo '[MM6] Cannot stage volatile MM6.ini'; exit 1; }
 fi
+if [[ -d "$MM6_GAME_STAGE/Anims" && ! -e "$MM6_GAME_STAGE/anims" ]]; then
+  ln -s Anims "$MM6_GAME_STAGE/anims" 2>/dev/null || true
+elif [[ -d "$MM6_GAME_STAGE/anims" && ! -e "$MM6_GAME_STAGE/Anims" ]]; then
+  ln -s anims "$MM6_GAME_STAGE/Anims" 2>/dev/null || true
+fi
 
 MM6_EVENT_LOG="$MM6_PORT/logs/events.log"
 mkdir -p "$MM6_PORT/logs"
@@ -89,7 +95,7 @@ mm6_event() {
   if (( size > 1048576 )); then mv -f "$MM6_EVENT_LOG" "$MM6_EVENT_LOG.old" 2>/dev/null || true; fi
   printf '[%s] %s\n' "$(date -u +'%Y-%m-%dT%H:%M:%SZ')" "$*" >> "$MM6_EVENT_LOG"
 }
-mm6_event "session_start pid=$$ audio=$MM6_AUDIO_MODE overlay=$MM6_FPS_MODE data_ro=1 stage=$MM6_GAME_STAGE"
+mm6_event "session_start pid=$$ port_version=$PORT_VERSION audio=$MM6_AUDIO_MODE overlay=$MM6_FPS_MODE data_ro=1 stage=$MM6_GAME_STAGE"
 if [[ -L "$MM6_GAME_STAGE/data/new.lod" ]]; then
   mm6_event 'staged_writable_data_new_lod=1'
 else
@@ -100,17 +106,6 @@ if [[ -L "$MM6_GAME_STAGE/MM6.ini" || -L "$MM6_GAME_STAGE/mm6.ini" ]]; then
   mm6_event "staged_writable_mm6_ini=1 values=${mm6_ini_vals}"
 else
   mm6_event 'staged_writable_mm6_ini=0'
-fi
-
-if [[ "$MM6_AUDIO_MODE" == "alsa_safe" ]]; then
-  if [[ -x "${MM6_STATE:-}/box86-mm6-signal-safe-20261024" ]]; then
-    export MM6_BOX="$MM6_STATE/box86-mm6-signal-safe-20261024"
-  elif [[ -x "$MM6_PORT/runtime/box86-mm6-signal-safe-20261024" ]]; then
-    export MM6_BOX="$MM6_PORT/runtime/box86-mm6-signal-safe-20261024"
-  else
-    echo "[MM6] Error: signal-safe box86 runtime missing"
-    exit 1
-  fi
 fi
 
 if [[ ! -x "$MM6_BOX" ]]; then
@@ -169,39 +164,15 @@ set_session_volume() {
   mixer_changed=1
   amixer sset 'Playback' "$requested" >/dev/null 2>&1 || mm6_event 'mixer_set_failed'
 }
-if [[ "$MM6_AUDIO_MODE" == "disabled" ]]; then
-  echo "[MM6] Audio mode: OFF (silent builtin DirectSound, DSOAL/ALSA disabled, smooth 30 FPS)"
-  export WINEDLLOVERRIDES='ddraw=n,b;winegstreamer=;winemenubuilder=;mscoree=;mshtml=;winealsa.drv=;winepulse.drv=;wineoss.drv=;dsound=b;dsoal-aldrv='
-  cat << 'EOF' > "$MM6_GAME_STAGE/openal.ini"
-[general]
-drivers=winmm
-gain=0.0
-hrtf=false
-resampler=linear
-rt-prio=0
-EOF
-  session_volume=0
-else
-  if [[ "$MM6_AUDIO_MODE" == "alsa_safe" ]]; then
-    echo "[MM6] Audio mode: ON (DSOAL / OpenAL Soft / ALSA + signal-safe atomic Box86, baseline dynarec)"
-  else
-    echo "[MM6] Audio mode: ON (DSOAL / OpenAL Soft / ALSA + stock Box86, baseline dynarec)"
-  fi
-  # Audio ON keeps the exact validated AUDIO OFF dynarec baseline. The old
-  # STRONGMEM=2 + BIGBLOCK=1 override measured 2 FPS on the Cortex-A35
-  # (STRONGMEM>=2 emits a DSB ISH at the end of every store-bearing dynablock
-  # and BIGBLOCK=1 disables block fusion); the OFF baseline measures 22 FPS
-  # in the same scene. The signal-safe build's atomic TID-word mutex_prot
-  # relies on compiler atomic barriers, not on dynarec STRONGMEM, so the
-  # dlopen("winealsa.so") mutex fix stays intact at STRONGMEM=0.
-  export BOX86_DYNAREC_STRONGMEM=0
-  export BOX86_DYNAREC_BIGBLOCK=2
-  export BOX86_X11THREADS=1
-  export WINEDLLOVERRIDES='ddraw=n,b;winegstreamer=;winemenubuilder=;mscoree=;mshtml=;winepulse.drv=;wineoss.drv=;dsound=n;dsoal-aldrv=n'
-  export ALSOFT_DRIVERS=winmm
-  export ALSOFT_LOGLEVEL=1
-  export DSOAL_LOGLEVEL=1
-  cat << 'EOF' > "$MM6_GAME_STAGE/openal.ini"
+echo "[MM6] Audio mode: ON (DSOAL / OpenAL Soft / ALSA + stock Box86, baseline dynarec)"
+export BOX86_DYNAREC_STRONGMEM=0
+export BOX86_DYNAREC_BIGBLOCK=2
+export BOX86_X11THREADS=1
+export WINEDLLOVERRIDES='ddraw=n,b;winegstreamer=;winemenubuilder=;mscoree=;mshtml=;winepulse.drv=;wineoss.drv=;dsound=n;dsoal-aldrv=n'
+export ALSOFT_DRIVERS=winmm
+export ALSOFT_LOGLEVEL=1
+export DSOAL_LOGLEVEL=1
+cat << 'EOF' > "$MM6_GAME_STAGE/openal.ini"
 [general]
 drivers=winmm
 gain=1.0
@@ -209,9 +180,8 @@ hrtf=false
 resampler=linear
 rt-prio=0
 EOF
-  cp -f "$MM6_GAME_STAGE/openal.ini" "$MM6_GAME_STAGE/alsoft.ini" || true
-  session_volume=40%
-fi
+cp -f "$MM6_GAME_STAGE/openal.ini" "$MM6_GAME_STAGE/alsoft.ini" || true
+session_volume=40%
 [[ -s "$MM6_GAME_STAGE/openal.ini" ]] || { echo '[MM6] Audio configuration staging failed'; exit 1; }
 mm6_event "audio_config mode=$MM6_AUDIO_MODE alsa_config=$MM6_PORT/asound.conf"
 
@@ -222,7 +192,7 @@ echo "[MM6] audio_mode=$MM6_AUDIO_MODE fps_mode=$MM6_FPS_MODE"
 echo "[MM6] mem: $(awk '/^MemTotal:|^MemAvailable:/{gsub(/:/,"",$1); printf "%s=%skB ", $1, $2}' /proc/meminfo)"
 echo "[MM6] emulationstation: $(pgrep -c emulationstation 2>/dev/null || true) proc(s)"
 for f in "$MM6_GAME_DIR/MM6.exe" "$MM6_GAME_DIR/MSS32.dll" "$MM6_GAME_DIR/MSS32A.dll" \
-         "$MM6_GAME_DIR/audiere.dll" "$MM6_GAME_DIR/Sounds/Audio.snd" \
+         "$MM6_GAME_DIR/SmackW32.dll" "$MM6_GAME_DIR/audiere.dll" "$MM6_GAME_DIR/Sounds/Audio.snd" \
          "$MM6_PORT/settings.reg"; do
   [[ -f "$f" ]] && echo "[MM6] sha256 $(basename "$f") $(sha256sum "$f" | cut -d' ' -f1)"
 done
@@ -237,6 +207,8 @@ fi
 asset_state() { [[ -f "$1" ]] && printf present || printf missing; }
 echo "[MM6] audio_assets mss32=$(asset_state "$MM6_GAME_DIR/MSS32.dll") mss32a=$(asset_state "$MM6_GAME_DIR/MSS32A.dll") audiere=$(asset_state "$MM6_GAME_DIR/audiere.dll") audio_snd=$(asset_state "$MM6_GAME_DIR/Sounds/Audio.snd") sounds_dir=$( [[ -d "$MM6_GAME_DIR/Sounds" && ! -L "$MM6_GAME_DIR/Sounds" ]] && printf present || printf missing ) mp3_count=$sound_mp3_count"
 mm6_event "audio_assets mss32=$(asset_state "$MM6_GAME_DIR/MSS32.dll") mss32a=$(asset_state "$MM6_GAME_DIR/MSS32A.dll") audiere=$(asset_state "$MM6_GAME_DIR/audiere.dll") audio_snd=$(asset_state "$MM6_GAME_DIR/Sounds/Audio.snd") sounds_dir=$( [[ -d "$MM6_GAME_DIR/Sounds" && ! -L "$MM6_GAME_DIR/Sounds" ]] && printf present || printf missing ) mp3_count=$sound_mp3_count"
+echo "[MM6] video_assets anims=$( [[ -d "$MM6_GAME_DIR/Anims" || -d "$MM6_GAME_DIR/anims" ]] && printf present || printf missing ) smackw32=$(asset_state "$MM6_GAME_DIR/SmackW32.dll")"
+mm6_event "video_assets anims=$( [[ -d "$MM6_GAME_DIR/Anims" || -d "$MM6_GAME_DIR/anims" ]] && printf present || printf missing ) smackw32=$(asset_state "$MM6_GAME_DIR/SmackW32.dll")"
 echo "[MM6] overrides=${WINEDLLOVERRIDES:-unset}"
 echo "[MM6] box86=$MM6_BOX sha256=$(sha256sum "$MM6_BOX" | cut -d' ' -f1)"
 echo "[MM6] box86 dynarec: BIGBLOCK=${BOX86_DYNAREC_BIGBLOCK:-} SAFEFLAGS=${BOX86_DYNAREC_SAFEFLAGS:-} STRONGMEM=${BOX86_DYNAREC_STRONGMEM:-} WAIT=${BOX86_DYNAREC_WAIT:-} X11THREADS=${BOX86_X11THREADS:-}"
@@ -263,23 +235,17 @@ else
   cp -f "$MM6_PORT/compat/ddraw.dll" "$MM6_GAME_STAGE/ddraw.dll" || exit 1
 fi
 cp -f "$MM6_PORT/ddraw.ini" "$MM6_GAME_STAGE/ddraw.ini" || exit 1
-if [[ "$MM6_AUDIO_MODE" == "disabled" ]]; then
-  rm -f "$MM6_GAME_STAGE/dsound.dll" || exit 1
-  rm -f "$MM6_GAME_STAGE/dsoal-aldrv.dll" || exit 1
-  mm6_event 'audio_backend=builtin_dsound'
-else
-  # Native DSOAL (OpenAL Soft over WinMM -> ALSA) eliminates wine_dsound_mix 2 FPS lock starvation.
-  echo "[MM6] Staging DSOAL (compat/dsoal/dsound.dll, dsoal-aldrv.dll)"
-  cp -f "$MM6_PORT/compat/dsoal/dsound.dll" "$MM6_GAME_STAGE/dsound.dll" || exit 1
-  cp -f "$MM6_PORT/compat/dsoal/dsoal-aldrv.dll" "$MM6_GAME_STAGE/dsoal-aldrv.dll" || exit 1
-  mm6_event 'audio_backend=dsoal_winmm'
-  if [[ -f "$MM6_GAME_DIR/MSS32A.dll" && -f "$MM6_PORT/scripts/patch_mss32a.py" ]]; then
-    echo "[MM6] Staging signal-safe MSS32A.dll (bypassing SuspendThread/ResumeThread)"
-    rm -f "$MM6_GAME_STAGE/MSS32A.dll" 2>/dev/null || true
-    cp -f "$MM6_GAME_DIR/MSS32A.dll" "$MM6_GAME_STAGE/MSS32A.dll" || exit 1
-    python3 -B "$MM6_PORT/scripts/patch_mss32a.py" "$MM6_GAME_STAGE/MSS32A.dll" || exit 1
-    mm6_event 'mss32a_signal_safe_staged=1'
-  fi
+# Native DSOAL (OpenAL Soft over WinMM -> ALSA) eliminates wine_dsound_mix 2 FPS lock starvation.
+echo "[MM6] Staging DSOAL (compat/dsoal/dsound.dll, dsoal-aldrv.dll)"
+cp -f "$MM6_PORT/compat/dsoal/dsound.dll" "$MM6_GAME_STAGE/dsound.dll" || exit 1
+cp -f "$MM6_PORT/compat/dsoal/dsoal-aldrv.dll" "$MM6_GAME_STAGE/dsoal-aldrv.dll" || exit 1
+mm6_event 'audio_backend=dsoal_winmm'
+if [[ -f "$MM6_GAME_DIR/MSS32A.dll" && -f "$MM6_PORT/scripts/patch_mss32a.py" ]]; then
+  echo "[MM6] Staging signal-safe MSS32A.dll (bypassing SuspendThread/ResumeThread)"
+  rm -f "$MM6_GAME_STAGE/MSS32A.dll" 2>/dev/null || true
+  cp -f "$MM6_GAME_DIR/MSS32A.dll" "$MM6_GAME_STAGE/MSS32A.dll" || exit 1
+  python3 -B "$MM6_PORT/scripts/patch_mss32a.py" "$MM6_GAME_STAGE/MSS32A.dll" || exit 1
+  mm6_event 'mss32a_signal_safe_staged=1'
 fi
 mm6_event "renderer_selected overlay=$MM6_FPS_MODE stage=$MM6_GAME_STAGE"
 # Hash actual staged bytes after all renderer/audio/config copies.
@@ -413,18 +379,35 @@ registry_failed() {
   mm6_event 'registry_setup_failed'
   exit 1
 }
-if [[ "$MM6_AUDIO_MODE" == disabled ]]; then
-  audio_registry="$MM6_PORT/settings-audio-off.reg"
-  audio_dsound=builtin; audio_aldrv=; audio_sound=0x00000000; audio_walk=0x00000000
-else
-  audio_registry="$MM6_PORT/settings-audio-on.reg"
-  audio_dsound=native; audio_aldrv=native; audio_sound=0x00000009; audio_walk=0x00000001
-fi
+audio_registry="$MM6_PORT/settings-audio-on.reg"
+audio_dsound=native; audio_aldrv=native; audio_sound=0x00000009; audio_walk=0x00000001
 [[ -s "$audio_registry" && -s "$MM6_PORT/settings.reg" ]] || registry_failed
 command -v timeout >/dev/null 2>&1 || registry_failed
 wine_started=1
+if [[ ! -f "$MM6_PREFIX/.initialized" ]]; then
+  echo "[MM6] First launch: initializing Wine prefix (wineboot, please wait)..."
+  mm6_event 'wine_prefix_init_start'
+  if [[ -f "$MM6_PREFIX/system.reg" ]]; then
+    echo "[MM6] Removing incomplete prefix from aborted launch..."
+    rm -rf "$MM6_PREFIX"
+    mkdir -p "$MM6_PREFIX/drive_c" "$MM6_PREFIX/dosdevices" || exit 1
+    ln -sfn ../drive_c "$MM6_PREFIX/dosdevices/c:" || exit 1
+    ln -sfn / "$MM6_PREFIX/dosdevices/z:" || exit 1
+    ln -sf "$MM6_GAME_STAGE" "$MM6_PREFIX/drive_c/MM6" || exit 1
+  fi
+  timeout -k 5s 120s "${box_env[@]}" "$MM6_BOX" "$MM6_WINE/bin/wine" wineboot --init || {
+    echo '[MM6] Wine prefix initialization failed'
+    mm6_event 'wine_prefix_init_failed'
+    exit 1
+  }
+  timeout -k 2s 15s "${box_env[@]}" "$MM6_BOX" "$MM6_WINE/bin/wineserver" -w 2>/dev/null || true
+  ln -sf "$MM6_GAME_STAGE" "$MM6_PREFIX/drive_c/MM6" || exit 1
+  touch "$MM6_PREFIX/.initialized" 2>/dev/null || true
+  mm6_event 'wine_prefix_init_done'
+  echo "[MM6] Wine prefix initialized successfully"
+fi
 for registry_file in "$MM6_PORT/settings.reg" "$audio_registry"; do
-  timeout -k 2s 30s "${box_env[@]}" "$MM6_BOX" "$MM6_WINE/bin/wine" regedit.exe /s "$registry_file" || registry_failed
+  timeout -k 2s 60s "${box_env[@]}" "$MM6_BOX" "$MM6_WINE/bin/wine" regedit.exe /s "$registry_file" || registry_failed
 done
 verify_registry_value() {
   local key=$1 name=$2 type=$3 expected=$4
@@ -462,7 +445,7 @@ fi
 echo "Launching MM6.exe from volatile staged tree..."
 mm6_event "game_launch stage=$MM6_GAME_STAGE"
 cd "$MM6_GAME_STAGE"
-setsid "${box_env[@]}" "$MM6_BOX" "$MM6_WINE/bin/wine" explorer.exe /desktop=MM6,640x480 "C:\MM6\MM6.exe" -nomovie &
+setsid "${box_env[@]}" "$MM6_BOX" "$MM6_WINE/bin/wine" explorer.exe /desktop=MM6,640x480 "C:\MM6\MM6.exe" &
 explorer_pid=$!
 echo "Explorer PID: $explorer_pid"
 

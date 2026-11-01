@@ -159,7 +159,7 @@ if [[ "$menu_rc" == 10 ]]; then
   exit 0
 fi
 
-menu_audio="disabled"
+menu_audio="alsa"
 menu_fps="0"
 if [[ "$menu_rc" == 0 ]]; then
   for token in $menu_selection; do
@@ -170,15 +170,16 @@ if [[ "$menu_rc" == 0 ]]; then
   done
   echo "[MM6] Menu selected: audio=$menu_audio perf_overlay=$menu_fps"
 else
-  echo "[MM6] Menu failed (rc=$menu_rc); using defaults: audio=disabled overlay=0"
+  echo "[MM6] Menu failed (rc=$menu_rc); using defaults: audio=alsa overlay=0"
 fi
 
 # Export environment for run-game.sh
 export MM6_CRUSTY_SDL MM6_CRUSTY_EGL MM6_CRUSTY_GBM MM6_CRUSTY_DRM
 export MM6_NATIVE_LIBS MM6_NATIVE_PRELOAD
 export MM6_AUDIO_MODE="$menu_audio" MM6_FPS_MODE="$menu_fps"
+export MM6_PORT_VERSION="${MM6_PORT_VERSION:-1.0-test.1}"
 
-runuser -u "$MM6_USER" --preserve-environment -- env MM6_AUDIO_MODE="$menu_audio" MM6_FPS_MODE="$menu_fps" MM6_GAME_DIR="$MM6_GAME_DIR" MM6_WORK="$MM6_WORK" bash "$MM6_PORT/scripts/run-game.sh" & app_pid=$!
+runuser -u "$MM6_USER" --preserve-environment -- env MM6_AUDIO_MODE="$menu_audio" MM6_FPS_MODE="$menu_fps" MM6_PORT_VERSION="$MM6_PORT_VERSION" MM6_GAME_DIR="$MM6_GAME_DIR" MM6_WORK="$MM6_WORK" bash "$MM6_PORT/scripts/run-game.sh" & app_pid=$!
 wait "$app_pid"
 rc=$?
 exit "$rc"

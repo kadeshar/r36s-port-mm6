@@ -19,17 +19,14 @@ class AudioSetupTests(unittest.TestCase):
         validation = TEXT.index('case "$MM6_AUDIO_MODE" in')
         self.assertLess(validation, TEXT.index('exec >>'))
         self.assertLess(validation, TEXT.index('rm -rf'))
-        self.assertIn('disabled|alsa|alsa_safe)', TEXT[:TEXT.index('ulimit -c')])
+        self.assertIn('alsa)', TEXT[:TEXT.index('ulimit -c')])
 
     def test_audio_on_keeps_baseline_dynarec_profile(self):
-        # The old AUDIO ON override (STRONGMEM=2 + BIGBLOCK=1) measured 2 FPS
-        # on the R36S while the OFF baseline measured 22 FPS in the same
-        # scene. Audio ON must keep the OFF baseline dynarec profile.
-        on_branch = TEXT[TEXT.index('if [[ "$MM6_AUDIO_MODE" == "disabled" ]]; then'):]
-        on_branch = on_branch[:on_branch.index('session_volume=40%')]
-        self.assertIn('export BOX86_DYNAREC_STRONGMEM=0', on_branch)
-        self.assertIn('export BOX86_DYNAREC_BIGBLOCK=2', on_branch)
-        self.assertIn('export BOX86_X11THREADS=1', on_branch)
+        # Audio ON keeps the exact validated baseline dynarec profile.
+        # Strongmem=2 + bigblock=1 caused 2 FPS lock starvation on Cortex-A35.
+        self.assertIn('export BOX86_DYNAREC_STRONGMEM=0', TEXT)
+        self.assertIn('export BOX86_DYNAREC_BIGBLOCK=2', TEXT)
+        self.assertIn('export BOX86_X11THREADS=1', TEXT)
         self.assertNotIn('BOX86_DYNAREC_STRONGMEM=2', TEXT)
         self.assertNotIn('BOX86_DYNAREC_BIGBLOCK=1', TEXT)
         self.assertNotIn('BOX86_DYNAREC_BIGBLOCK=0', TEXT)
@@ -38,8 +35,8 @@ class AudioSetupTests(unittest.TestCase):
     def test_mode_validation_synthetic(self):
         # Execute ONLY the initial validation snippet, not the real launcher.
         prefix = TEXT[:TEXT.index('ulimit -c')]
-        for selection, accepted in [(None, True), ('disabled', True), ('alsa', True), ('alsa_safe', True),
-                                    ('', False), ('pulse', False), ('ALSA', False)]:
+        for selection, accepted in [(None, True), ('alsa', True), ('disabled', False),
+                                    ('alsa_safe', False), ('', False), ('pulse', False), ('ALSA', False)]:
             env = dict(os.environ)
             env.pop('MM6_AUDIO_MODE', None)
             if selection is not None:
@@ -53,7 +50,7 @@ class AudioSetupTests(unittest.TestCase):
 
     @unittest.skipUnless(BASH, "Bash unavailable")
     def test_mixer_capture_failure_and_raw_channels(self):
-        helper = TEXT[TEXT.index('set_session_volume() {'):TEXT.index('\nif [[ "$MM6_AUDIO_MODE" == "disabled"')]
+        helper = TEXT[TEXT.index('set_session_volume() {'):TEXT.index('\necho "[MM6] Audio mode: ON')]
         body = r'''
 set -eu
 mm6_event() { :; }
@@ -68,7 +65,7 @@ set_session_volume 40%
 [[ "$mixer_changed" == 1 && "$mixer_restore_values" == 7,19 ]]
 mixer_changed=0
 amixer() { printf '  : values=bad\n'; }
-set_session_volume 0
+set_session_volume 40%
 [[ "$mixer_changed" == 0 ]]
 '''
         result = subprocess.run([BASH, '-c', helper + body], capture_output=True,
@@ -144,8 +141,8 @@ trap 'exit 143' TERM
         start = TEXT.index('audio_registry=')
         ready = TEXT.index('registry_ready', start)
         section = TEXT[start:ready]
-        self.assertIn('settings-audio-off.reg', section)
         self.assertIn('settings-audio-on.reg', section)
+        self.assertNotIn('settings-audio-off.reg', section)
         self.assertIn('[[ -s "$audio_registry"', section)
         self.assertIn('regedit.exe /s "$registry_file" || registry_failed', section)
         for name in ('Audio', 'dsound', 'dsoal-aldrv'):
@@ -165,13 +162,21 @@ trap 'exit 143' TERM
         self.assertIn('mixer_restore_values', TEXT)
         self.assertIn('mixer_unchanged capture_failed', TEXT)
         self.assertIn('mixer_unchanged capture_invalid', TEXT)
-        self.assertIn('session_volume=0', TEXT)
         self.assertIn('session_volume=40%', TEXT)
         self.assertEqual(TEXT.count('set_session_volume "$session_volume"'), 1)
         self.assertLess(TEXT.index('mixer_changed=1'), change)
         self.assertIn('if [[ "$wine_started" == 1 ]]; then', TEXT)
         self.assertNotIn('killall', TEXT)
         self.assertNotIn('pkill', TEXT)
+
+    def test_prefix_init_contract(self):
+        text = SCRIPT.read_text(encoding="utf-8")
+        self.assertIn('wineboot --init', text)
+        self.assertIn('.initialized', text)
+        self.assertIn('timeout -k 5s 120s', text)
+        self.assertIn('wine_prefix_init_start', text)
+        self.assertIn('wine_prefix_init_done', text)
+        self.assertLess(text.index('wineboot --init'), text.index('regedit.exe /s "$registry_file"'))
 
 
 if __name__ == '__main__':

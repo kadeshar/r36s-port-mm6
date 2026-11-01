@@ -31,8 +31,7 @@ PAD_ACTIONS = {
     0x2c1: 'accept',
 }
 
-AUDIO_MODES = ('disabled', 'alsa', 'alsa_safe')
-AUDIO_LABELS = ('OFF (FAST & SMOOTH)', 'ON (STOCK BOX86)', 'ON (SIGNAL-SAFE BOX86)')
+PORT_VERSION = '1.0-test.1'
 OVERLAY_LEVELS = ('OFF', 'LEVEL 1', 'LEVEL 2', 'LEVEL 3', 'LEVEL 4')
 
 # Built-in 5x7 font
@@ -59,7 +58,7 @@ def config_path():
 
 
 def load_config():
-    cfg = {'audio': 'disabled', 'fps': '0'}
+    cfg = {'fps': '0'}
     try:
         with open(config_path(), 'r', encoding='utf-8') as f:
             for line in f:
@@ -72,13 +71,12 @@ def load_config():
     return cfg
 
 
-def save_config(audio, fps_level):
+def save_config(fps_level):
     try:
         p = config_path()
         os.makedirs(os.path.dirname(p), exist_ok=True)
         with open(p, 'w', encoding='utf-8') as f:
             f.write('# MM6 launcher saved settings\n')
-            f.write('audio=%s\n' % audio)
             f.write('fps=%s\n' % fps_level)
     except Exception:
         pass
@@ -87,14 +85,7 @@ def save_config(audio, fps_level):
 class MenuModel:
     def __init__(self):
         cfg = load_config()
-        self.row = 2  # default focus on "START GAME"
-        audio_cfg = cfg.get('audio')
-        if audio_cfg in ('alsa_safe', 'signalsafe', 'safe'):
-            self.audio_idx = 2
-        elif audio_cfg in ('alsa', 'directsound', 'pulse', 'stock', 'alsa_stock'):
-            self.audio_idx = 1
-        else:
-            self.audio_idx = 0
+        self.row = 1  # default focus on "START GAME"
         raw_fps = cfg.get('fps', '0')
         if raw_fps in ('0', '1', '2', '3', '4'):
             self.fps_level = int(raw_fps)
@@ -112,36 +103,23 @@ class MenuModel:
     def overlay_label(self):
         return OVERLAY_LEVELS[self.fps_level]
 
-    @property
-    def audio_label(self):
-        return AUDIO_LABELS[self.audio_idx]
-
-    @property
-    def audio_mode(self):
-        return AUDIO_MODES[self.audio_idx]
-
     def action(self, act):
         if self.result is not None:
             return
         if act == 'cancel':
             self.result = 'cancel'
         elif act in ('up', 'down'):
-            self.row = (self.row + (-1 if act == 'up' else 1)) % 4
+            self.row = (self.row + (-1 if act == 'up' else 1)) % 3
         elif act in ('left', 'right'):
             if self.row == 0:
-                step = -1 if act == 'left' else 1
-                self.audio_idx = (self.audio_idx + step) % len(AUDIO_MODES)
-            elif self.row == 1:
                 step = -1 if act == 'left' else 1
                 self.fps_level = (self.fps_level + step) % len(OVERLAY_LEVELS)
         elif act == 'accept':
             if self.row == 0:
-                self.audio_idx = (self.audio_idx + 1) % len(AUDIO_MODES)
-            elif self.row == 1:
                 self.fps_level = 0 if self.fps_level > 0 else 1
-            elif self.row == 2:
+            elif self.row == 1:
                 self.result = 'launch'
-            elif self.row == 3:
+            elif self.row == 2:
                 self.result = 'cancel'
 
 
@@ -252,13 +230,14 @@ def main():
     except ImportError:
         # Fallback to defaults if X11 client unavailable
         cfg = load_config()
-        print('audio=%s fps=%s' % (cfg.get('audio', 'disabled'), cfg.get('fps', '0')), flush=True)
+        print('audio=alsa fps=%s' % cfg.get('fps', '0'), flush=True)
         return 0
 
     screen = None
     pad = None
     try:
-        screen = Screen(FONT)
+        subtitle = ('R36S PORT ' + PORT_VERSION).upper()
+        screen = Screen(FONT, subtitle=subtitle)
         pad = PadReader()
         model = MenuModel()
         screen.draw(model)
@@ -269,19 +248,19 @@ def main():
         screen.actions()
 
         while model.result is None:
-            before = (model.row, model.audio_idx, model.fps_level)
+            before = (model.row, model.fps_level)
             actions = (pad.actions() if pad else []) + screen.actions()
             for act in actions:
                 model.action(act)
             if model.result is None:
-                after = (model.row, model.audio_idx, model.fps_level)
+                after = (model.row, model.fps_level)
                 if after != before:
                     screen.draw(model)
                 time.sleep(0.02)
 
         if model.result == 'launch':
-            save_config(model.audio_mode, model.fps_level)
-            print('audio=%s fps=%d' % (model.audio_mode, model.fps_level), flush=True)
+            save_config(model.fps_level)
+            print('audio=alsa fps=%d' % model.fps_level, flush=True)
             return 0
         return CANCEL
     except KeyboardInterrupt:

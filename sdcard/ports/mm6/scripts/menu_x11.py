@@ -109,11 +109,12 @@ def _setup(data):
 
 
 class Screen:
-    def __init__(self, font, labels=None):
+    def __init__(self, font, labels=None, subtitle='R36S PORT 1.0-TEST.1'):
         self.socket = None
         self.window = self.gc = self.pixmap = None
         self.font = dict(font)
         self.labels = tuple(labels) if labels else ()
+        self.subtitle = str(subtitle).upper()[:WIDTH // 18]
         self._buffer = bytearray()
         self._sequence = 0
         self._menu = None
@@ -354,7 +355,7 @@ class Screen:
     def draw(self, menu):
         if self.socket is None:
             raise MenuDisplayError('protocol_error')
-        if menu.row not in range(4):
+        if menu.row not in range(3):
             raise ValueError('invalid menu selection')
         self._menu = menu
         self._repaint = False
@@ -383,13 +384,12 @@ class Screen:
 
         # Header titles
         self._text(158, 26, 'MIGHT AND MAGIC VI', (235, 195, 60), deadline)
-        self._text(68, 60, 'THE MANDATE OF HEAVEN - R36S', (120, 175, 235), deadline)
+        self._text((WIDTH - len(self.subtitle) * 18) // 2, 60, self.subtitle, (120, 175, 235), deadline)
 
         # Decorative header divider lines
         self._rectangles([(40, 94, 560, 2)], (160, 125, 45), deadline)
         self._rectangles([(40, 97, 560, 1)], (25, 45, 95), deadline)
 
-        audio_text = getattr(menu, 'audio_label', 'OFF (FAST & SMOOTH)')
         overlay_levels = ('OFF', 'LEVEL 1', 'LEVEL 2', 'LEVEL 3', 'LEVEL 4')
         fps_idx = getattr(menu, 'fps_level', 0)
         if isinstance(fps_idx, bool):
@@ -398,14 +398,13 @@ class Screen:
             fps_idx = 0
         overlay_text = overlay_levels[fps_idx]
         rows = (
-            'AUDIO: ' + audio_text,
             'PERF OVERLAY: ' + overlay_text,
             'START GAME',
             'EXIT TO SYSTEM',
         )
 
         # Highlight background box for selected row
-        sel_y = 118 + 50 * menu.row
+        sel_y = 140 + 58 * menu.row
         self._rectangles([(34, sel_y - 4, 572, 32)], (18, 28, 54), deadline)
         self._rectangles([
             (34, sel_y - 4, 572, 2),
@@ -419,7 +418,7 @@ class Screen:
             is_sel = (i == menu.row)
             prefix = '> ' if is_sel else '  '
             color = (255, 225, 100) if is_sel else (185, 175, 160)
-            self._text(42, 118 + 50 * i, prefix + label, color, deadline)
+            self._text(42, 140 + 58 * i, prefix + label, color, deadline)
 
         # Decorative footer divider lines
         self._rectangles([(40, 334, 560, 1)], (25, 45, 95), deadline)
@@ -430,7 +429,7 @@ class Screen:
         for y, label in (
             (354, 'DPAD / ARROWS: NAVIGATE / CHANGE'),
             (388, 'A / B / START: SELECT / TOGGLE'),
-            (422, 'SELECT ROW 4 TO EXIT TO SYSTEM'),
+            (422, 'SELECT ROW 3 TO EXIT TO SYSTEM'),
         ):
             self._text(46, y, label, footer_color, deadline)
 

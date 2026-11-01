@@ -34,6 +34,12 @@ class LifecycleStaticTests(unittest.TestCase):
             self.assertNotIn(forbidden, HELPERS)
         self.assertIn('game_leader_running || return 1', TEXT[TEXT.index('write_game_identity() {'):TEXT.index('cleanup_game() {')])
 
+    def test_video_enabled_launch_contract(self):
+        text = (ROOT / 'sdcard/ports/mm6/scripts/run-game.sh').read_text(encoding='utf-8')
+        self.assertNotIn('-nomovie', text)
+        self.assertIn('"C:\\MM6\\MM6.exe" &', text)
+        self.assertIn('video_assets', text)
+
 
 @unittest.skipUnless(BASH, 'Bash unavailable')
 class LifecycleSyntheticTests(unittest.TestCase):
