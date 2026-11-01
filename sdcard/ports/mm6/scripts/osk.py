@@ -907,27 +907,64 @@ def physical_devices(root='/sys/class/input'):
     return found
 
 
+PORTMASTER_PAD_IDS = {
+    (0x484b, 0x1100),  # R36S / OGS / Powkiddy RGB10 MAX
+    (0x484b, 0x1101),  # RG353V / RG353P / RG353M / RK3566
+    (0x484b, 0x1000),  # Odroid Go Advance / RK2020
+    (0x484b, 0x1111),  # Anbernic RG552
+    (0x0912, 0x0031),  # Anbernic RG351P / RG351M / RG351V / RG351MP
+    (0x0003, 0x0003),  # Gameforce Chi
+    (0x8d96, 0x0221),  # GameKiddy Pixel
+    (0x045e, 0x028e),  # Xbox 360 / XInput Controller
+}
+
+PORTMASTER_PAD_NAMES = (
+    'go-super', 'gamepad', 'retrogame_joypad', 'joystick', 'joypad',
+    'anbernic', 'odroidgo', 'gameforce', 'rk2020', 'trimui',
+    'rg351', 'rg353', 'rg552', 'gkd', 'xbox', '8bitdo', 'playstation'
+)
+
+PORTMASTER_BY_PATH = (
+    '/dev/input/by-path/platform-odroidgo3-joypad-event-joystick',
+    '/dev/input/by-path/platform-odroidgo2-joypad-event-joystick',
+    '/dev/input/by-path/platform-ff300000.usb-usb-0:1.2:1.0-event-joystick',
+    '/dev/input/by-path/platform-gameforce-gamepad-event-joystick',
+    '/dev/input/by-path/platform-singleadc-joypad-event-joystick',
+    '/dev/input/by-path/platform-gamekiddy-joypad-event-joystick',
+)
+
+
 def choose_pad(devices):
-    """Pick the GO-Super Gamepad (484b:1100), RG353V (484b:1101), retrogame_joypad,
+    """Pick handheld gamepad recognized across PortMaster ecosystem,
     or any compatible pad with face buttons and axes."""
-    for device in devices:
-        if (device[2], device[3]) == (0x484b, 0x1100) and bits_set(
-                device[4], PAD_A, PAD_B, PAD_X, PAD_Y) and bits_set(
-                device[5], ABS_X, ABS_Y):
-            return device
-    for device in devices:
-        if (device[2], device[3]) == (0x484b, 0x1101) and bits_set(
-                device[4], PAD_A, PAD_B, PAD_X, PAD_Y) and bits_set(
-                device[5], ABS_X, ABS_Y):
-            return device
-    for device in devices:
-        if any(k in device[1] for k in ('GO-Super', 'Gamepad', 'retrogame_joypad')) and bits_set(
-                device[4], PAD_A, PAD_B, PAD_X, PAD_Y):
-            return device
-    for device in devices:
-        if bits_set(device[4], PAD_A, PAD_B) and bits_set(device[5], ABS_X, ABS_Y):
-            return device
-    return None
+    # 1. PortMaster by-path matches
+    for bp in PORTMASTER_BY_PATH:
+        if os.path.exists(bp):
+            try:
+                resolved = os.path.realpath(bp)
+                for dev in devices:
+                    if dev[0] == resolved:
+                        return dev
+            except OSError:
+                pass
+
+    # 2. Recognized Vendor:Product IDs with face buttons
+    for dev in devices:
+        if (dev[2], dev[3]) in PORTMASTER_PAD_IDS and bits_set(dev[4], PAD_A, PAD_B):
+            return dev
+
+    # 3. Recognized device names with face buttons
+    for dev in devices:
+        name_lower = dev[1].lower()
+        if any(k in name_lower for k in PORTMASTER_PAD_NAMES) and bits_set(dev[4], PAD_A, PAD_B):
+            return dev
+
+    # 4. Universal fallback: any device reporting A/B face buttons and X/Y axes
+    for dev in devices:
+        if bits_set(dev[4], PAD_A, PAD_B) and bits_set(dev[5], ABS_X, ABS_Y):
+            return dev
+
+    return devices[0] if devices else None
 
 
 class PadReader:
@@ -992,16 +1029,21 @@ class PadReader:
 
 
 def is_hotkey(kind, code, value, held_keys):
-    """FN must be held before X, matching gptokeyb's guide hotkey."""
-    is_guide_down = bool(held_keys & {PAD_GUIDE, 0x13c})
+    """FN, Guide, Mode, or Select must be held before X, matching gptokeyb's hotkey."""
+    is_guide_down = bool(held_keys & {PAD_GUIDE, 0x13c, PAD_SELECT, 0x13a, 0x13d})
     return kind == EV_KEY and code == PAD_X and value == 1 and is_guide_down
 
 
 def is_game_kill_hotkey(kind, code, value, held_keys):
-    """Recognize FN+SELECT without treating ordinary SELECT as a kill request."""
+    """Recognize FN+SELECT, Guide+SELECT, or SELECT+START as game exit request."""
     is_guide_down = bool(held_keys & {PAD_GUIDE, 0x13c})
-    is_select = code in (PAD_SELECT, 0x13a)
-    return kind == EV_KEY and is_select and value == 1 and is_guide_down
+    is_select_down = bool(held_keys & {PAD_SELECT, 0x13a})
+    if kind == EV_KEY and value == 1:
+        if code in (PAD_SELECT, 0x13a) and is_guide_down:
+            return True
+        if code in (PAD_START, 0x13b) and is_select_down:
+            return True
+    return False
 
 
 def _proc_identity(pid):

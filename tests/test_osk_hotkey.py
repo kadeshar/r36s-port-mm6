@@ -67,6 +67,31 @@ class OskHotkeyTests(unittest.TestCase):
         self.assertIsNotNone(chosen)
         self.assertEqual(chosen[1], 'RG353V Gamepad')
 
+        # Test PortMaster RG351 device
+        rg351 = [('/dev/input/event1', 'OpenSimHardware Gamepad', 0x0912, 0x0031, (1 << o.PAD_A) | (1 << o.PAD_B), 0)]
+        self.assertEqual(o.choose_pad(rg351)[1], 'OpenSimHardware Gamepad')
+
+        # Test PortMaster Gameforce Chi device
+        chi = [('/dev/input/event2', 'gameforce-gamepad', 0x0003, 0x0003, (1 << o.PAD_A) | (1 << o.PAD_B), 0)]
+        self.assertEqual(o.choose_pad(chi)[1], 'gameforce-gamepad')
+
+        # Test TrimUI device by name
+        trimui = [('/dev/input/event3', 'TrimUI Smart Pro Joypad', 0x1234, 0x5678, (1 << o.PAD_A) | (1 << o.PAD_B), 0)]
+        self.assertEqual(o.choose_pad(trimui)[1], 'TrimUI Smart Pro Joypad')
+
+    def test_universal_hotkeys(self):
+        o = self.osk
+        # FN + X opens OSK
+        self.assertTrue(o.is_hotkey(o.EV_KEY, o.PAD_X, 1, {o.PAD_GUIDE}))
+        # Mode + X opens OSK
+        self.assertTrue(o.is_hotkey(o.EV_KEY, o.PAD_X, 1, {0x13c}))
+        # Select + X opens OSK on pads without FN
+        self.assertTrue(o.is_hotkey(o.EV_KEY, o.PAD_X, 1, {0x13a}))
+        self.assertTrue(o.is_hotkey(o.EV_KEY, o.PAD_X, 1, {o.PAD_SELECT}))
+        # Select + Start triggers game kill
+        self.assertTrue(o.is_game_kill_hotkey(o.EV_KEY, 0x13b, 1, {0x13a}))
+        self.assertTrue(o.is_game_kill_hotkey(o.EV_KEY, o.PAD_START, 1, {o.PAD_SELECT}))
+
     def test_pad_reader_hat_and_stick_events(self):
         o = self.osk
         reader = o.PadReader(None)

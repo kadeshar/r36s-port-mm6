@@ -1,5 +1,121 @@
 # MM6 port — session memory (newest first)
 
+## 2026-11-01 — Universal Handheld Controller Support Across All PortMaster Consoles
+
+- **User request:**
+  - Clarify handheld console support: are only R36S and RG353V supported by default? Can we copy PortMaster's full device discovery heuristics to support all consoles?
+- **Architectural & implementation details:**
+  - **In-Game (MM6 Gameplay):**
+    - Clarified that in-game gameplay already supports *every console supported by PortMaster* out-of-the-box, because `Might and Magic VI.sh` sources PortMaster's `control.txt`, calls `get_controls`, and runs `gptokeyb` with `controls.gptk` and `gamecontrollerdb.txt`.
+  - **Pre-Game Menu (`start_menu.py`) & On-Screen Keyboard (`osk.py`):**
+    - Expanded both Python input readers with PortMaster's complete device discovery heuristics:
+      1. `/dev/input/by-path/` links matching PortMaster devices:
+         - `platform-odroidgo3-joypad-event-joystick` (R36S, OGS, Powkiddy RGB10 MAX / MAX 2)
+         - `platform-odroidgo2-joypad-event-joystick` (Odroid Go Advance, RK2020)
+         - `platform-ff300000.usb-usb-0:1.2:1.0-event-joystick` (Anbernic RG351P, RG351M, RG351V, RG351MP)
+         - `platform-gameforce-gamepad-event-joystick` (Gameforce Chi)
+         - `platform-singleadc-joypad-event-joystick` (Anbernic RG552)
+         - `platform-gamekiddy-joypad-event-joystick` (GameKiddy Pixel)
+      2. Full PortMaster Vendor:Product ID map:
+         - `0x484b:0x1100` (R36S / OGS / RGB10 MAX)
+         - `0x484b:0x1101` (RG353V / RG353P / RG353M / RK3566)
+         - `0x484b:0x1000` (OGA / RK2020)
+         - `0x484b:0x1111` (RG552)
+         - `0x0912:0x0031` (RG351 series - OpenSimHardware)
+         - `0x0003:0x0003` (Gameforce Chi)
+         - `0x8d96:0x0221` (GKD Pixel)
+         - `0x045e:0x028e` (Xbox 360 / XInput / virtual pads)
+      3. Handheld device name matching:
+         - `go-super`, `gamepad`, `retrogame_joypad`, `joystick`, `joypad`, `anbernic`, `odroidgo`, `gameforce`, `rk2020`, `trimui`, `rg351`, `rg353`, `rg552`, `gkd`, `xbox`, `8bitdo`, `playstation`.
+      4. Universal non-blocking multi-device polling fallback (`select.select()`) across any `/dev/input/event*` reporting gamepad buttons or axes.
+  - **Hotkey Harmonization:**
+    - `is_hotkey`: Accepts `FN + X`, `Guide/Mode + X`, or `Select + X` (for devices lacking dedicated FN/Guide keys) to open OSK.
+    - `is_game_kill_hotkey`: Accepts `FN + Select`, `Guide/Mode + Select`, or `Select + Start` (universal PortMaster exit combo).
+- **Files changed:**
+  - `sdcard/ports/mm6/scripts/start_menu.py`
+  - `sdcard/ports/mm6/scripts/osk.py`
+  - `tests/test_osk_hotkey.py`
+- **Validation performed:**
+  - `python -m unittest discover -s tests -p "test_osk_hotkey.py"` passed 6 tests.
+  - Full test suite: `python -m unittest discover -s tests` passed 74 tests (1 skipped).
+  - Deployed to console (`/roms2/ports/mm6/scripts/`) and verified clean byte compilation with `py_compile`.
+
+
+## 2026-11-01 — EmulationStation gamelist.xml Metadata, Media & Logo Fix
+
+- **User request:**
+  - Fix gamelist entry: game was wrongly displaying as "Might & Magic : Clash of Heroes"; change to "Might and Magic VI".
+  - Add captured live screenshot, short description, release date, and score/rating.
+  - Backup old gamelist file before making any changes.
+  - Also add authentic game logo.
+- **Architectural & implementation details:**
+  - **Backup:**
+    - Created timestamped backup of `/roms2/ports/gamelist.xml` on console at `/roms2/ports/gamelist.xml.bak-20261101_1004`.
+    - Downloaded backup copy locally to `brain/<conversation-id>/gamelist.xml.backup` (40,927 bytes).
+  - **Media Assets:**
+    - Live In-Game Screenshot: Deployed `screenshots/mm6_20261101_095404.png` to `/roms2/ports/images/Might and Magic VI-image.png` (640x480) and updated `sdcard/ports/mm6/screenshot.jpg`.
+    - Transparent Clear Logo: Downloaded official clear transparent logo (400x110 RGBA) from LaunchBox database and deployed to `/roms2/ports/images/Might and Magic VI-marquee.png` and `/roms2/ports/mm6/logo.png`.
+    - Vertical Box Art / Thumbnail: Resized official GOG box art to 400x559 with Lanczos resampling and deployed to `/roms2/ports/images/Might and Magic VI-thumb.png`.
+  - **XML Metadata Alignment:**
+    - Updated entry in `/roms2/ports/gamelist.xml`:
+      - `<name>`: `Might and Magic VI`
+      - `<desc>`: `Might and Magic VI: The Mandate of Heaven is a premier role-playing game set on the continent of Enroth. Lead a party of four adventurers through vast 3D landscapes, treacherous dungeons, and intricate political intrigue to defeat an apocalyptic alien invasion.`
+      - `<image>`: `./images/Might and Magic VI-image.png`
+      - `<marquee>`: `./images/Might and Magic VI-marquee.png`
+      - `<thumbnail>`: `./images/Might and Magic VI-thumb.png`
+      - `<rating>`: `0.88`
+      - `<releasedate>`: `19980430T000000`
+      - `<developer>`: `New World Computing`
+      - `<publisher>`: `The 3DO Company`
+      - `<genre>`: `Role Playing Game`
+      - `<players>`: `1`
+      - Preserved existing session statistics (`playcount`: 96, `gametime`: 28188s, `lastplayed`: 20261101T000719).
+    - Updated `sdcard/ports/mm6/gameinfo.xml` locally with matching metadata.
+  - **Frontend Reload:**
+    - Safely restarted `emulationstation.service` via systemd after game had exited; EmulationStation reloaded and parsed the new metadata and media.
+- **Files created/changed:**
+  - `/roms2/ports/gamelist.xml.bak-20261101_1004` (console backup)
+  - `/roms2/ports/gamelist.xml` (console updated)
+  - `/roms2/ports/images/Might and Magic VI-image.png` (console live screenshot)
+  - `/roms2/ports/images/Might and Magic VI-marquee.png` (console transparent logo)
+  - `/roms2/ports/images/Might and Magic VI-thumb.png` (console vertical box art)
+  - `sdcard/ports/mm6/gameinfo.xml` (local updated)
+  - `sdcard/ports/mm6/screenshot.jpg` (local updated)
+- **Validation performed:**
+  - XML syntax validation via Python `xml.etree.ElementTree`.
+  - File presence and permissions verified on console.
+  - `systemctl status emulationstation` verified running cleanly.
+  - Static tests: `python -m unittest discover -s tests` passed 73 tests (1 skipped).
+
+
+## 2026-11-01 — Live Console Screenshot Capture & Screenshot Tool
+
+- **User request:**
+  - "Can make currently running game screenshot?"
+- **Architectural & implementation details:**
+  - Inspected active game session on console (`192.168.50.135`):
+    - Detected active `MM6.exe` (PID 286342), `explorer.exe` (PID 286266), `Xwayland :0 -rootless` (PID 285546), and Weston DRM/KMS compositor (PID 285506).
+  - Investigated screenshot mechanisms under rootless Xwayland:
+    - Root window capture (`:0.0`) under rootless Xwayland produces an empty/black frame because client surfaces are composited independently by Weston.
+    - Used `nsenter` into the mount namespace of `run-game.sh` to query Xwayland window tree via `xwininfo -root -tree`. Identified MM6 client window `0xe00001` ("Might and Magic® VI", 640x480).
+    - Executed `ffmpeg -f x11grab -window_id <win_id> -video_size 640x480 -i :0 -vframes 1 -update 1 <out>` as user `ark` with `DISPLAY=:0` and session `XAUTHORITY`.
+    - Successfully captured the native 640x480 DirectDraw framebuffer showing active gameplay in New Sorpigal.
+  - Implemented `tools/take_screenshot.py`:
+    - Fully automated CLI tool running on host PC over SSH.
+    - Queries active MM6/Weston process PIDs, parses environment (`DISPLAY`, `XAUTHORITY`), enters mount namespace, resolves window ID for MM6/Wine, captures frame with ffmpeg x11grab, downloads PNG to `screenshots/mm6_<timestamp>.png`, and cleans up remote temporary file.
+- **Files created/changed:**
+  - `tools/take_screenshot.py` (new remote screenshot capture tool)
+  - `screenshots/mm6_20261101_095404.png` (captured game screenshot)
+- **Validation performed:**
+  - `python tools/take_screenshot.py` executed and confirmed successful capture and download (267,581 bytes PNG, 640x480).
+  - Image verified with Pillow and visual check.
+  - Full test suite: `python -m unittest discover -s tests` passed 73 tests (1 skipped).
+- **Console access/deployment status:**
+  - Connected via SSH `192.168.50.135` (`ark`/`ark`).
+  - No game state altered; temporary capture files removed from console.
+
+
+
 ## 2026-11-01 — Universal Controller Support, Startup Optimization, Edit Name OSK & Gamedata Cleanup
 
 - **User request:**
