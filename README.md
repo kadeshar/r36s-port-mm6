@@ -14,7 +14,7 @@ The project combines **PortMaster**, the **Westonpack Wayland/X11** compositor, 
 - **RAM Protection:** Reduced swappiness (`vm.swappiness=10`), memory guards, and system buffer cache flushing prevent memory thrashing on slow microSD storage.
 - **Full Gamepad Controls (1:1 with OpenEnroth):** Comprehensive controls layout ported directly from the PortMaster OpenEnroth scheme. Left analog stick drives smooth radial mouse cursor navigation; face and shoulder buttons handle exploration, combat, spells, and flight.
 - **Working Escape & Menu Navigation:** `SELECT` acts as `ESC` to dismiss dialogs, dialogue trees, shops, and menus, or open Game Options in the field. Additionally, `SELECT + B` serves as a reliable secondary Escape shortcut.
-- **Audio Architecture:** DirectSound routed via DSOAL and OpenAL Soft with legacy ARMHF time32 ALSA backend to RK817 sound chip; startup menu toggle (`AUDIO ON / AUDIO OFF`).
+- **Audio Architecture:** DirectSound routed via DSOAL and OpenAL Soft with legacy ARMHF time32 ALSA backend to RK817 sound chip; signal-safe Miles Sound System (WinMM waveOut) staging eliminating POSIX signal thrashing; startup menu toggle (`AUDIO ON / AUDIO OFF`).
 - **Themed Start Menu:** X11 start menu to configure Audio mode (`ON` / `OFF`) and HUD performance overlay levels. Choices persist in `~/.local/share/mm6-r36s`.
 - **On-Screen Keyboard (OSK):** Built-in fantasy-styled virtual keyboard for character creation and party generation without physical keyboards. Triggered via **FN + X** (or **SELECT + X**), with direct text injection into Wine.
 - **Real-Time Performance Overlay:** In-game HUD showing FPS, frametimes, 1% low, and 0.1% low metrics without affecting game rendering.

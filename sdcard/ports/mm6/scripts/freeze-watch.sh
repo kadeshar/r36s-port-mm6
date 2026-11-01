@@ -43,7 +43,7 @@ log() {
 audio_expectations() {
   case "${MM6_AUDIO_MODE:-disabled}" in
     disabled) echo 'profile=disabled expected=builtin-dsound,no-Wine-audio-drivers' ;;
-    alsa) echo 'profile=alsa expected=DSOAL/OpenAL-WinMM,WineALSA,legacy-ARMHF-libasound; Pulse/shim-not-expected' ;;
+    alsa|alsa_safe) echo 'profile=alsa expected=DSOAL/OpenAL-WinMM,WineALSA,legacy-ARMHF-libasound; Pulse/shim-not-expected' ;;
     *) echo 'profile=unknown expectations=unspecified' ;;
   esac
 }

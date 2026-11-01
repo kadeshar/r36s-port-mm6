@@ -19,13 +19,26 @@ class AudioSetupTests(unittest.TestCase):
         validation = TEXT.index('case "$MM6_AUDIO_MODE" in')
         self.assertLess(validation, TEXT.index('exec >>'))
         self.assertLess(validation, TEXT.index('rm -rf'))
-        self.assertIn('disabled|alsa)', TEXT[:TEXT.index('ulimit -c')])
+        self.assertIn('disabled|alsa|alsa_safe)', TEXT[:TEXT.index('ulimit -c')])
+
+    def test_audio_on_keeps_baseline_dynarec_profile(self):
+        # The old AUDIO ON override (STRONGMEM=2 + BIGBLOCK=1) measured 2 FPS
+        # on the R36S while the OFF baseline measured 22 FPS in the same
+        # scene. Audio ON must keep the OFF baseline dynarec profile.
+        on_branch = TEXT[TEXT.index('if [[ "$MM6_AUDIO_MODE" == "disabled" ]]; then'):]
+        on_branch = on_branch[:on_branch.index('session_volume=40%')]
+        self.assertIn('export BOX86_DYNAREC_STRONGMEM=0', on_branch)
+        self.assertIn('export BOX86_DYNAREC_BIGBLOCK=2', on_branch)
+        self.assertIn('export BOX86_X11THREADS=1', on_branch)
+        self.assertNotIn('BOX86_DYNAREC_STRONGMEM=2', TEXT)
+        self.assertNotIn('BOX86_DYNAREC_BIGBLOCK=1', TEXT)
+        self.assertNotIn('BOX86_DYNAREC_BIGBLOCK=0', TEXT)
 
     @unittest.skipUnless(BASH, "Bash unavailable")
     def test_mode_validation_synthetic(self):
         # Execute ONLY the initial validation snippet, not the real launcher.
         prefix = TEXT[:TEXT.index('ulimit -c')]
-        for selection, accepted in [(None, True), ('disabled', True), ('alsa', True),
+        for selection, accepted in [(None, True), ('disabled', True), ('alsa', True), ('alsa_safe', True),
                                     ('', False), ('pulse', False), ('ALSA', False)]:
             env = dict(os.environ)
             env.pop('MM6_AUDIO_MODE', None)

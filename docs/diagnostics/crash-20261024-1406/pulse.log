@@ -1,7 +1,0 @@
-(   0.004|   0.004) W: [pulseaudio] server-lookup.c: Unable to contact D-Bus: org.freedesktop.DBus.Error.Spawn.ExecFailed: /usr/bin/dbus-launch terminated abnormally without any error message
-(   0.007|   0.002) W: [pulseaudio] main.c: Unable to contact D-Bus: org.freedesktop.DBus.Error.Spawn.ExecFailed: /usr/bin/dbus-launch terminated abnormally without any error message
-(  39.042|  39.035) E: [alsa-sink-ff070000.i2s-rk817-hifi rk817-hifi-0] alsa-sink.c: ALSA woke us up to write new data to the device, but there was actually nothing to write.
-(  39.042|  39.035) E: [alsa-sink-ff070000.i2s-rk817-hifi rk817-hifi-0] alsa-sink.c: Most likely this is a bug in the ALSA driver '(null)'. Please report this issue to the ALSA developers.
-(  39.042|  39.035) E: [alsa-sink-ff070000.i2s-rk817-hifi rk817-hifi-0] alsa-sink.c: We were woken up with POLLOUT set -- however a subsequent snd_pcm_avail() returned 0 or another value < min_avail.
-( 332.845| 293.802) W: [alsa-sink-ff070000.i2s-rk817-hifi rk817-hifi-0] ratelimit.c: 8 events suppressed
-( 332.846|   0.001) W: [alsa-sink-ff070000.i2s-rk817-hifi rk817-hifi-0] protocol-native.c: Failed to push data into queue

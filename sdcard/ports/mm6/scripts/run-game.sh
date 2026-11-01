@@ -3,8 +3,8 @@ set -u
 # Reject explicit invalid selections before logs, staging, or any runtime work.
 export MM6_AUDIO_MODE="${MM6_AUDIO_MODE-disabled}"
 case "$MM6_AUDIO_MODE" in
-  disabled|alsa) ;;
-  *) echo '[MM6] Invalid audio mode (expected disabled or alsa)' >&2; exit 1 ;;
+  disabled|alsa|alsa_safe) ;;
+  *) echo '[MM6] Invalid audio mode (expected disabled, alsa, or alsa_safe)' >&2; exit 1 ;;
 esac
 ulimit -c 0
 export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${PATH:-}"
@@ -58,6 +58,14 @@ for entry in "$MM6_GAME_DIR"/*; do
       fi
       continue
       ;;
+    MM6.ini|mm6.ini)
+      # Stage a writable per-session copy so in-game option writes persist
+      # (gamedata stays read-only; same pattern as data/new.lod).
+      cp -f "$entry" "$MM6_WORK/MM6.ini" || { echo '[MM6] Cannot stage writable MM6.ini'; exit 1; }
+      chmod 600 "$MM6_WORK/MM6.ini" || exit 1
+      ln -s -- "$MM6_WORK/MM6.ini" "$MM6_GAME_STAGE/$name" || { echo "[MM6] Cannot stage writable MM6.ini: $name"; exit 1; }
+      continue
+      ;;
   esac
   [[ -L "$entry" ]] && { echo "[MM6] Refusing symlink in imported game data: $name"; exit 1; }
   ln -s -- "$entry" "$MM6_GAME_STAGE/$name" || { echo "[MM6] Cannot stage game asset: $name"; exit 1; }
@@ -66,6 +74,11 @@ shopt -u dotglob nullglob
 if [[ ! -e "$MM6_GAME_STAGE/Saves" && ! -e "$MM6_GAME_STAGE/saves" ]]; then
   mkdir -p "$MM6_STATE/saves" || { echo '[MM6] Cannot create state save directory'; exit 1; }
   ln -s -- "$MM6_STATE/saves" "$MM6_GAME_STAGE/Saves" || { echo '[MM6] Cannot stage state save directory'; exit 1; }
+fi
+if [[ ! -e "$MM6_GAME_STAGE/MM6.ini" && ! -e "$MM6_GAME_STAGE/mm6.ini" ]]; then
+  printf '[Settings]\nAlwaysRun=1\nFlipOnExit=0\nLoudMusic=0\n' > "$MM6_WORK/MM6.ini" || { echo '[MM6] Cannot create volatile MM6.ini'; exit 1; }
+  chmod 600 "$MM6_WORK/MM6.ini" || exit 1
+  ln -s -- "$MM6_WORK/MM6.ini" "$MM6_GAME_STAGE/MM6.ini" || { echo '[MM6] Cannot stage volatile MM6.ini'; exit 1; }
 fi
 
 MM6_EVENT_LOG="$MM6_PORT/logs/events.log"
@@ -81,6 +94,23 @@ if [[ -L "$MM6_GAME_STAGE/data/new.lod" ]]; then
   mm6_event 'staged_writable_data_new_lod=1'
 else
   mm6_event 'staged_writable_data_new_lod=0'
+fi
+if [[ -L "$MM6_GAME_STAGE/MM6.ini" || -L "$MM6_GAME_STAGE/mm6.ini" ]]; then
+  mm6_ini_vals=$(tr -d '\r' < "$MM6_WORK/MM6.ini" 2>/dev/null | tr '\n' ';')
+  mm6_event "staged_writable_mm6_ini=1 values=${mm6_ini_vals}"
+else
+  mm6_event 'staged_writable_mm6_ini=0'
+fi
+
+if [[ "$MM6_AUDIO_MODE" == "alsa_safe" ]]; then
+  if [[ -x "${MM6_STATE:-}/box86-mm6-signal-safe-20261024" ]]; then
+    export MM6_BOX="$MM6_STATE/box86-mm6-signal-safe-20261024"
+  elif [[ -x "$MM6_PORT/runtime/box86-mm6-signal-safe-20261024" ]]; then
+    export MM6_BOX="$MM6_PORT/runtime/box86-mm6-signal-safe-20261024"
+  else
+    echo "[MM6] Error: signal-safe box86 runtime missing"
+    exit 1
+  fi
 fi
 
 if [[ ! -x "$MM6_BOX" ]]; then
@@ -152,8 +182,25 @@ rt-prio=0
 EOF
   session_volume=0
 else
-  echo "[MM6] Audio mode: ON (DirectSound via WinMM / ALSA dmix, matching kopia baseline)"
+  if [[ "$MM6_AUDIO_MODE" == "alsa_safe" ]]; then
+    echo "[MM6] Audio mode: ON (DSOAL / OpenAL Soft / ALSA + signal-safe atomic Box86, baseline dynarec)"
+  else
+    echo "[MM6] Audio mode: ON (DSOAL / OpenAL Soft / ALSA + stock Box86, baseline dynarec)"
+  fi
+  # Audio ON keeps the exact validated AUDIO OFF dynarec baseline. The old
+  # STRONGMEM=2 + BIGBLOCK=1 override measured 2 FPS on the Cortex-A35
+  # (STRONGMEM>=2 emits a DSB ISH at the end of every store-bearing dynablock
+  # and BIGBLOCK=1 disables block fusion); the OFF baseline measures 22 FPS
+  # in the same scene. The signal-safe build's atomic TID-word mutex_prot
+  # relies on compiler atomic barriers, not on dynarec STRONGMEM, so the
+  # dlopen("winealsa.so") mutex fix stays intact at STRONGMEM=0.
+  export BOX86_DYNAREC_STRONGMEM=0
+  export BOX86_DYNAREC_BIGBLOCK=2
+  export BOX86_X11THREADS=1
   export WINEDLLOVERRIDES='ddraw=n,b;winegstreamer=;winemenubuilder=;mscoree=;mshtml=;winepulse.drv=;wineoss.drv=;dsound=n;dsoal-aldrv=n'
+  export ALSOFT_DRIVERS=winmm
+  export ALSOFT_LOGLEVEL=1
+  export DSOAL_LOGLEVEL=1
   cat << 'EOF' > "$MM6_GAME_STAGE/openal.ini"
 [general]
 drivers=winmm
@@ -162,6 +209,7 @@ hrtf=false
 resampler=linear
 rt-prio=0
 EOF
+  cp -f "$MM6_GAME_STAGE/openal.ini" "$MM6_GAME_STAGE/alsoft.ini" || true
   session_volume=40%
 fi
 [[ -s "$MM6_GAME_STAGE/openal.ini" ]] || { echo '[MM6] Audio configuration staging failed'; exit 1; }
@@ -191,7 +239,7 @@ echo "[MM6] audio_assets mss32=$(asset_state "$MM6_GAME_DIR/MSS32.dll") mss32a=$
 mm6_event "audio_assets mss32=$(asset_state "$MM6_GAME_DIR/MSS32.dll") mss32a=$(asset_state "$MM6_GAME_DIR/MSS32A.dll") audiere=$(asset_state "$MM6_GAME_DIR/audiere.dll") audio_snd=$(asset_state "$MM6_GAME_DIR/Sounds/Audio.snd") sounds_dir=$( [[ -d "$MM6_GAME_DIR/Sounds" && ! -L "$MM6_GAME_DIR/Sounds" ]] && printf present || printf missing ) mp3_count=$sound_mp3_count"
 echo "[MM6] overrides=${WINEDLLOVERRIDES:-unset}"
 echo "[MM6] box86=$MM6_BOX sha256=$(sha256sum "$MM6_BOX" | cut -d' ' -f1)"
-echo "[MM6] box86 dynarec: BIGBLOCK=${BOX86_DYNAREC_BIGBLOCK:-} SAFEFLAGS=${BOX86_DYNAREC_SAFEFLAGS:-}"
+echo "[MM6] box86 dynarec: BIGBLOCK=${BOX86_DYNAREC_BIGBLOCK:-} SAFEFLAGS=${BOX86_DYNAREC_SAFEFLAGS:-} STRONGMEM=${BOX86_DYNAREC_STRONGMEM:-} WAIT=${BOX86_DYNAREC_WAIT:-} X11THREADS=${BOX86_X11THREADS:-}"
 ) || echo "[MM6] header generation failed"
 
 # Prepare game link in Wine drive_c
@@ -216,17 +264,27 @@ else
 fi
 cp -f "$MM6_PORT/ddraw.ini" "$MM6_GAME_STAGE/ddraw.ini" || exit 1
 if [[ "$MM6_AUDIO_MODE" == "disabled" ]]; then
-  rm -f "$MM6_GAME_STAGE/dsound.dll" "$MM6_GAME_STAGE/dsoal-aldrv.dll" || exit 1
+  rm -f "$MM6_GAME_STAGE/dsound.dll" || exit 1
+  rm -f "$MM6_GAME_STAGE/dsoal-aldrv.dll" || exit 1
   mm6_event 'audio_backend=builtin_dsound'
 else
+  # Native DSOAL (OpenAL Soft over WinMM -> ALSA) eliminates wine_dsound_mix 2 FPS lock starvation.
+  echo "[MM6] Staging DSOAL (compat/dsoal/dsound.dll, dsoal-aldrv.dll)"
   cp -f "$MM6_PORT/compat/dsoal/dsound.dll" "$MM6_GAME_STAGE/dsound.dll" || exit 1
   cp -f "$MM6_PORT/compat/dsoal/dsoal-aldrv.dll" "$MM6_GAME_STAGE/dsoal-aldrv.dll" || exit 1
   mm6_event 'audio_backend=dsoal_winmm'
+  if [[ -f "$MM6_GAME_DIR/MSS32A.dll" && -f "$MM6_PORT/scripts/patch_mss32a.py" ]]; then
+    echo "[MM6] Staging signal-safe MSS32A.dll (bypassing SuspendThread/ResumeThread)"
+    rm -f "$MM6_GAME_STAGE/MSS32A.dll" 2>/dev/null || true
+    cp -f "$MM6_GAME_DIR/MSS32A.dll" "$MM6_GAME_STAGE/MSS32A.dll" || exit 1
+    python3 -B "$MM6_PORT/scripts/patch_mss32a.py" "$MM6_GAME_STAGE/MSS32A.dll" || exit 1
+    mm6_event 'mss32a_signal_safe_staged=1'
+  fi
 fi
 mm6_event "renderer_selected overlay=$MM6_FPS_MODE stage=$MM6_GAME_STAGE"
 # Hash actual staged bytes after all renderer/audio/config copies.
-for staged_name in ddraw.dll ddraw.ini openal.ini dsound.dll dsoal-aldrv.dll; do
-  if [[ "$MM6_AUDIO_MODE" == disabled && "$staged_name" == ds* ]]; then continue; fi
+for staged_name in ddraw.dll ddraw.ini openal.ini dsound.dll dsoal-aldrv.dll MSS32A.dll; do
+  [[ -f "$MM6_GAME_STAGE/$staged_name" ]] || continue
   staged_hash=$(sha256sum "$MM6_GAME_STAGE/$staged_name") || { mm6_event 'staged_hash_failed'; exit 1; }
   staged_hash=${staged_hash%% *}
   mm6_event "staged_sha256 file=$staged_name sha256=$staged_hash"

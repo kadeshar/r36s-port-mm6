@@ -87,6 +87,7 @@ sequence=0
         text = self.shell('''
 MM6_AUDIO_MODE=disabled audio_expectations
 MM6_AUDIO_MODE=alsa audio_expectations
+MM6_AUDIO_MODE=alsa_safe audio_expectations
 MM6_AUDIO_MODE=invalid audio_expectations
 ''')
         self.assertIn("builtin-dsound,no-Wine-audio-drivers", text)

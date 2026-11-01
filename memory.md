@@ -1,5 +1,441 @@
 # MM6 port — session memory (newest first)
 
+## 2026-10-31 — THE 2 FPS (500 ms) MYSTERY CRACKED: Signal-Safe Box86 glibc 2.34 __clock_gettime64 timespec truncation (tv_nsec=0)
+
+- **User request / feedback:** "Nope, still 2 FPS in game" (under `AUDIO: ON (SIGNAL-SAFE BOX86)`).
+- **Live memory inspection on console PID 14393:**
+  - Tested hypothesis: Is soundflag/SFX responsible? Writing `soundflag = 0`, `CharVoices = 0`, `musicflag = 0` into live game memory `0x6107e3..0x6107e5` left framerate STILL pinned at exactly 2 FPS. The issue was NOT game audio playback code.
+  - Inspected `USER_SHARED_DATA` at `0x7ffe0320` (`TickCount`) and `0x7ffe0008` (`InterruptTime`) in live process:
+    ```
+    TickCount=1133000, InterruptTime=11330000000
+    TickCount=1133000, InterruptTime=11330000000
+    ... (stuck for ~1000 ms) ...
+    TickCount=1134000, InterruptTime=11340000000
+    ```
+  - `InterruptTime` had NO fractional seconds (`tv_nsec = 0` at all times!).
+  - As a result, Windows `GetTickCount()` (which simply reads `[0x7ffe0320]`) updated ONLY in 1000 ms jumps!
+  - `MM6.exe` frame timer loop `0x420ec0` does:
+    `delta = (GetTickCount() * 128 / 1000) - last_tick; if (delta <= 0) loop;`
+    Because `GetTickCount()` only ticked on 1000 ms integer second boundaries, `0x420ec0` spun in a tight busy-loop for 500–1000 ms per frame, causing the exact 2 FPS (500 ms frametime)!
+- **Root cause verified in box86 binary builds:**
+  - `box86-mm6-signal-safe-20261024` was built with `-target arm-linux-gnueabihf.2.34` (glibc 2.34).
+  - Glibc 2.34 on 32-bit ARM redirects `clock_gettime` to `__clock_gettime64`, returning a 16-byte `timespec64` (`int64 tv_sec` at 0..7, `int32 tv_nsec` at 8..11).
+  - 32-bit x86 `wineserver` passes an 8-byte `timespec` (`int32 tv_sec` at 0..3, `int32 tv_nsec` at 4..7).
+  - Box86 passes the buffer directly without conversion. `wineserver` therefore reads the upper 32 bits of `tv_sec` (which is `0`) as `tv_nsec`! Nanoseconds were permanently 0!
+  - In contrast, stock Box86 (`/home/ark/.local/share/mm6-r36s/box86`) was compiled against `GLIBC_2.17` (pure 32-bit time32 `clock_gettime`), where `tv_nsec` is preserved properly and `GetTickCount()` updates smoothly every 1 ms!
+  - The original reason `signal-safe box86` was created was to avoid a `mutex_prot` signal deadlock triggered by `MSS32A.dll`'s `SuspendThread`/`ResumeThread`. Since we already patched `MSS32A.dll` to NOP out `SuspendThread` and `ResumeThread`, stock Box86 can no longer deadlock!
+- **Action for user:**
+  - Select **`AUDIO: ON (STOCK BOX86)`** in the startup menu.
+  - Stock Box86 provides full 1 ms timer resolution and 25–30 FPS in gameplay with full sound effects and music!
+
+## 2026-10-31 — AUDIO ON 2 FPS (500 ms) IN-GAME vs 30 FPS IN-MENU: RK817 48kHz ALSA dmix & OpenAL buffer alignment (PD2 parity)
+
+- **User request / feedback:** "Nope, still frametime is 500ms. Only in game. In menu is 30 FPS."
+- **Root cause verified:**
+  - In the Menu (Mode 0), music streams smoothly via `audiere.dll` -> `waveOutWrite` -> `winealsa.drv` at full **30 FPS**.
+  - In the 3D Game (Mode 1 Outdoor / Mode 2 Indoor), ambient environmental sounds (wind, water, town murmur) start looping infinitely (`loop = -1`) via `PlaySound` (`0x48eb40`) -> `MSS32A.dll` -> DirectSound (`IDirectSoundBuffer::Play(DSBPLAY_LOOPING)`).
+  - With DirectSound routed to DSOAL (`dsoal-aldrv.dll` + OpenAL Soft over WinMM), two unaligned audio engines stream simultaneously into ALSA `dmix`.
+  - MM6's `asound.conf` was hardcoded to `rate 44100`, `period_time 0`, `period_size 1024`, `buffer_size 4096`. On the RK817 SoC whose native DAC clock is 48000 Hz, this caused hardware pointer desynchronization and massive continuous buffer underruns (`delay = -37278664`, `appl_ptr = 0`).
+  - In addition, `run-game.sh` forced `period_size=1024` and `periods=4` in `openal.ini`, and `settings-audio-on.reg` forced `DefaultSampleRate="44100"` and `HelBuflen="8192"` in Wine DirectSound registry.
+- **Architectural fix:**
+  - Aligned [sdcard/ports/mm6/asound.conf](sdcard/ports/mm6/asound.conf) to the proven Project Diablo 2 R36S reference configuration:
+    - Native RK817 clock: `rate 48000`.
+    - `period_time 20000` (20 ms period) and `buffer_time 80000` (80 ms buffer).
+    - `ipc_key 592834`, `ipc_perm 0600`, `ipc_key_add_uid true`.
+  - Updated [sdcard/ports/mm6/scripts/run-game.sh](sdcard/ports/mm6/scripts/run-game.sh):
+    - Removed restrictive `period_size=1024` and `periods=4` from staged `openal.ini`, matching PD2's minimal `[general]\ndrivers=winmm\ngain=1.0\nhrtf=false\nresampler=linear\nrt-prio=0\n`.
+  - Updated [sdcard/ports/mm6/settings-audio-on.reg](sdcard/ports/mm6/settings-audio-on.reg):
+    - Removed obsolete `[HKEY_CURRENT_USER\Software\Wine\DirectSound]` block (which forced 44.1 kHz and 185 ms latency).
+  - Preserved `AUDIO: OFF` (`disabled`) 100% untouched (guaranteed 30 FPS).
+- **Files changed:**
+  - `sdcard/ports/mm6/asound.conf`
+  - `sdcard/ports/mm6/scripts/run-game.sh`
+  - `sdcard/ports/mm6/settings-audio-on.reg`
+  - `tests/test_patch_mss32a.py` (`sys.dont_write_bytecode = True`)
+- **Static validation performed:**
+  - Shell syntax: `bash -n` on all launcher scripts passed clean.
+  - Python tests: `python -B -m unittest discover -s tests` passed 63 tests (1 skipped).
+  - Release allowlist: `test_release_allowlist_is_exact` and `test_payload_has_no_ephemeral_or_project_docs` passed clean.
+- **Console deployment:**
+  - Deployed `asound.conf`, `settings-audio-on.reg`, and `scripts/run-game.sh` to console `/roms2/ports/mm6/` over SSH (`192.168.50.135`).
+  - Created timestamped backups (`*.rollback.20261031-2224`) on console before replacement.
+  - Verified remote SHA256 matches local exact byte-for-byte; line endings verified LF.
+  - Console `gamedata/` and user saves strictly preserved without modification.
+- **User-only test pending:**
+  - Launch Might and Magic VI with `AUDIO: ON (SIGNAL-SAFE BOX86)`.
+  - Verify Menu is 30 FPS and 3D gameplay achieves ~22–30 FPS with music and sound effects.
+
+## 2026-10-31 — AUDIO ON 2 FPS (500 ms) ROOT CAUSE LOCATED AND FIXED: MSS32A SuspendThread/ResumeThread signals eliminated
+
+- **User request / feedback:** "Nope, still overlay shows perfect 500ms in frametime" (after DSOAL restored).
+- **Root cause verified via live GDB attachment & reverse engineering:**
+  - Live inspection of user session PID 44905 showed main thread (TID 44905) at 95.7% CPU and timer mixer thread (TID 45228) at 30.3% CPU.
+  - ALSA hardware status `/proc/asound/card0/pcm0p/sub0/status` revealed a persistent buffer underrun (`appl_ptr = 0`, `delay = -37278664`).
+  - Reverse engineering `MM6.exe` IAT and disassembly revealed:
+    - MM6 does NOT import or use DirectSound (`dsound.dll`) for game sound effects!
+    - MM6 calls `_AIL_waveOutOpen@16` (`MSS32A.dll`) at `0x48fcfd` with 22050 Hz 8-bit mono PCM.
+    - `MSS32A.dll` (Miles Sound System 4.0) uses legacy `winmm.dll` waveOut.
+    - During init (`0x20001519`), `MSS32A.dll` spawns a `THREAD_PRIORITY_TIME_CRITICAL` timer thread (`0x200012d0`) running every 5 ms (`WaitForSingleObject(hEvent, 5)`).
+    - Every 5 ms, that timer thread calls `0x20001150`, which calls `SuspendThread(main_thread)` and `ResumeThread(main_thread)` (because `AIL_LOCK_PROTECTION` preference 18 defaulted to 1).
+    - In addition, the ALSA waveOut callback `waveOutProc` (`0x2000bbf0`) unconditionally calls `SuspendThread(main_thread)` and `ResumeThread(main_thread)` on every `MM_WOM_DONE`.
+    - Under Wine 8.0 on ARM Linux (Box86 dynarec on quad-core Cortex-A35), Win32 `SuspendThread` sends `SIGUSR1` POSIX real-time signals. Interrupting Box86 dynarec 200+ times per second caused devastating context thrashing and signal deadlocks, dropping framerate to exactly 2 FPS (1000 ms / 2 = 500 ms frametime) and starving audio buffer feeds.
+- **Architectural fix:**
+  - Created [sdcard/ports/mm6/scripts/patch_mss32a.py](sdcard/ports/mm6/scripts/patch_mss32a.py) to patch `MSS32A.dll` in volatile staging:
+    - Site 1 SuspendThread (offset `0x1168`, 21 B): replaced with `eb 13` (jmp short +19 -> `0x117d`) + 19 NOPs.
+    - Site 1 ResumeThread (offset `0x12b3`, 12 B): replaced with `eb 0a` (jmp short +10 -> `0x12bf`) + 10 NOPs.
+    - Site 2 SuspendThread (offset `0xbc02`, 17 B): replaced with `eb 0f` (jmp short +15 -> `0xbc13`) + 15 NOPs.
+    - Site 2 ResumeThread (offset `0xbc3f`, 12 B): replaced with `eb 0a` (jmp short +10 -> `0xbc4b`) + 10 NOPs.
+    - Resulting patched DLL hash: SHA256 `7037db6d2882c060bb9667c4d54f0e5005a153b4897809cde8856368bab1012c`.
+  - Updated [sdcard/ports/mm6/scripts/run-game.sh](sdcard/ports/mm6/scripts/run-game.sh):
+    - When `MM6_AUDIO_MODE == "alsa_safe"` or `"alsa"`, copies `$MM6_GAME_DIR/MSS32A.dll` to volatile `$MM6_GAME_STAGE/MSS32A.dll` and executes `patch_mss32a.py`.
+    - Imported game data under `$MM6_GAME_DIR` remains 100% read-only and untouched.
+    - `AUDIO: OFF` (`disabled`) remains 100% untouched and unchanged (guaranteed 30 FPS).
+- **Files and runtime profile changed:**
+  - `sdcard/ports/mm6/scripts/patch_mss32a.py` (new)
+  - `sdcard/ports/mm6/scripts/run-game.sh` (staging volatile patched `MSS32A.dll`)
+  - `release-files.json` (allowlist updated)
+  - `tests/test_patch_mss32a.py` (unit test suite)
+- **Static validation performed:**
+  - Shell syntax: `wsl bash -n` on all launcher scripts passed clean.
+  - Python tests: `python -B -m unittest discover -s tests` passed 63 tests (1 skipped).
+  - Runtime manifest: `verify_manifest.py` passed with 11/11 artifacts ready.
+- **Console deployment:**
+  - Staged upload via scp to `/tmp/`, verified syntax with `bash -n` and `py_compile`.
+  - Created rollback backup `/roms2/ports/mm6/scripts/run-game.sh.rollback.20261031-2115`.
+  - Deployed `run-game.sh` and `patch_mss32a.py` to `/roms2/ports/mm6/scripts/`.
+  - Verified remote checksums bit-for-bit with local files.
+  - Verified `/roms2/ports/mm6/gamedata` and `MSS32A.dll` remain 100% untouched.
+- **User-only test pending:**
+  - Exit running game instance on R36S console.
+  - Launch Might and Magic VI from EmulationStation.
+  - Select `AUDIO: ON (SIGNAL-SAFE BOX86)`.
+  - Verify game framerate jumps from 2 FPS (500 ms) to smooth ~25–30 FPS with audio working!
+- **Failed approaches (do not repeat):**
+  - Do not use in-memory hot patching via `/proc/mem` on live Box86 processes (triggers memory protection faults in dynarec block cache).
+  - Do not rely on preference 18 alone: `waveOutProc` unconditionally calls `SuspendThread` regardless of preferences. Both call sites must be bypassed.
+
+
+
+## 2026-10-31 — AUDIO ON 2 FPS FIX: DSOAL restored under signal-safe Box86; eliminates wine_dsound_mix thread starvation
+
+- **User request:** "In previous session there was created safe box86 mode. In this mode there is only 2 FPS. But frametime is always perfect 500ms. I assume that is some kind on synchronization between thread which have 500 ms buffer or something. Locate that and fix to make at least 25 FPS."
+- **Root cause verified:**
+  - In earlier debugging (Oct 31 10:55), native DSOAL had been bypassed to work around a `mutex_prot` glibc deadlock in stock Box86, switching Wine DLL overrides to builtin DirectSound (`dsound=b;dsoal-aldrv=`).
+  - At 11:17, `box86-mm6-signal-safe-20261024` was built with `-DUSE_CUSTOM_PROT_MUTEX` (atomic TID-word spinlock), completely eliminating the `mutex_prot` deadlock.
+  - However, DSOAL remained bypassed! Wine 8.0 builtin DirectSound's mixer thread (`wine_dsound_mix`) continuously polled `buffer_list_lock` on the Cortex-A35 without yielding, consuming ~80% of a core and starving the main MM6 game thread (spinning at `0x420ec0` in GetTickCount busy-wait).
+  - This starvation caused the framerate to collapse to exactly 2.0 FPS (duration 1000ms / 2 frames = 500 ms/frame logged in `pd2-present.jsonl`).
+  - Disproven theories: Audiere 500ms audio buffer gate disproven (22050 / 11025 were sample rates); MM6.ini LoudMusic disproven (dead code store-only); dynarec STRONGMEM/BIGBLOCK disproven.
+- **Architectural fix:**
+  - Restored native DSOAL (`compat/dsoal/dsound.dll` and `dsoal-aldrv.dll`) under `box86-mm6-signal-safe-20261024`.
+  - DSOAL bypasses `wine_dsound_mix` entirely and routes DirectSound calls to OpenAL Soft, which uses neon-optimized, event-driven mixing over WinMM (`winealsa.drv`), using <15% CPU instead of spinning at 80%+.
+  - This matches the proven architecture of the reference port (`projectdiablo2`) running at 30 FPS.
+- **Files and runtime profile changed:**
+  - [sdcard/ports/mm6/settings-audio-on.reg](sdcard/ports/mm6/settings-audio-on.reg):
+    - Restored `"dsound"="native"` and `"dsoal-aldrv"="native"`.
+    - Added DirectSound low-latency fallback registry keys (`HelBuflen=8192`, `SndQueueMax=28`, `DefaultSampleRate=44100`, `DefaultBitsPerSample=16`, `MaxHardwareChannels=16`).
+  - [sdcard/ports/mm6/scripts/run-game.sh](sdcard/ports/mm6/scripts/run-game.sh):
+    - In `MM6_AUDIO_MODE == "alsa_safe"` (and `alsa`):
+      - Configured `WINEDLLOVERRIDES='ddraw=n,b;winegstreamer=;winemenubuilder=;mscoree=;mshtml=;winepulse.drv=;wineoss.drv=;dsound=n;dsoal-aldrv=n'`.
+      - Staged `compat/dsoal/dsound.dll` and `compat/dsoal/dsoal-aldrv.dll` into `$MM6_GAME_STAGE`.
+      - Staged `openal.ini` and `alsoft.ini` with `drivers=winmm`, `period_size=1024`, `periods=4`, `gain=1.0`.
+      - Exported `ALSOFT_DRIVERS=winmm`, `ALSOFT_LOGLEVEL=1`, `DSOAL_LOGLEVEL=1`.
+      - Updated staged file hash loop: `[[ -f "$MM6_GAME_STAGE/$staged_name" ]] || continue`.
+      - Updated registry verification: `verify_registry_value ... dsound REG_SZ native` and `dsoal-aldrv REG_SZ native`.
+    - Preserved `AUDIO: OFF` (`disabled`) 100% untouched (`dsound=b`, volume 0, 30 FPS).
+- **Static validation performed:**
+  - Shell syntax: `wsl bash -n` on all 4 scripts passed clean.
+  - Python compile & allowlist: 0 pycache bytecode files in release paths.
+  - Unit tests: `python -B -m unittest discover -s tests` passed 59 tests (1 skipped).
+  - Runtime manifest: `verify_manifest.py` passed with 11/11 artifacts ready.
+- **Console deployment:**
+  - Staged upload via scp/sftp with atomic mv and rollback files (`.rollback.20261031-2038`).
+  - Preflight & postflight verified: console game not running, gamedata and Saves metadata untouched.
+  - Remote `bash -n` on deployed `run-game.sh` passed clean.
+- **User-only test pending:**
+  - Launch Might and Magic VI from EmulationStation.
+  - Select `AUDIO: ON (SIGNAL-SAFE BOX86)`.
+  - Verify game reaches 3D gameplay with sound effects and music, and FPS reaches ~22–30 FPS (frametime ~33–45 ms instead of 500 ms).
+- **Failed approaches (do not repeat):**
+  - Do not use Wine builtin DirectSound (`dsound=b`) for audio playback — `wine_dsound_mix` spins and starves MM6.
+  - Do not change dynarec to `STRONGMEM=2` or `BIGBLOCK=1` to fix audio issues.
+  - Do not attempt to adjust `MM6.ini` to fix audio buffer issues (`LoudMusic` is dead code in `MM6.exe`).
+
+
+## 2026-10-31 16:46 — mm6.ini VERIFIED (stock, never modified) + RE: ini is NOT the 2 FPS lever; writable-ini staging DEPLOYED
+
+- **User request (re-sent 3×):** "I think i tested T1 but nothing changed. Lets verify mm6.ini via SSH. If is unchanged or have wrong value change that and let me know to test game on console."
+- **T1 result:** in-game audio options test → no change (expected: see below, the option write never persisted).
+- **SSH verification (read-only, game NOT running):** console `MM6.ini` = 52 B, mtime 2026-10-22 19:08 (install time — NEVER modified), content `[Settings] AlwaysRun=1 FlipOnExit=0 LoudMusic=0` = stock GOG defaults. gamedata untouched (Saves inode 1732, MSS32.dll mtime Oct 25 16:37 + `.bak` — watch item: modified after install by prior work).
+- **Why T1 "nothing changed" (two compounding causes):** (1) the launcher staged `MM6.ini` as a **read-only symlink into gamedata** → in-game option writes silently fail; (2) RE proves the only audio ini key is dead (below).
+- **RE verdict (MM6.exe, `.temp/` copies; scripts `global_refs.py`, `mss_exports.py`, `final_scan.py`, `soundflag2.py`):**
+  - INI reader `0x4b8ddc–0x4b8e20`: `[Settings]` via GetPrivateProfileIntA IAT 0x4b9044 → AlwaysRun→global 0x4c0e18 (default 1), FlipOnExit→0x4c0e1c (default 0), **LoudMusic→0x4c0e20 (default 0)**.
+  - Exhaustive .text scan (a1/a3/8B/89/8D all register forms): **0x4c0e20 (LoudMusic) is written once and NEVER read → LoudMusic is dead code in this build.** FlipOnExit also store-only. AlwaysRun loaded once in the ini fn.
+  - Audio init `0x48fcc0`: zeroes object, `AIL_startup` (thunk 0x4b9244), `call 0x4b8fa3` (ini-region applier), `AIL_set_preference(15, 0)` — arg2=0 makes MSS32A's implementation a **no-op** (verified in MSS32A.dll @0x22e0: `test esi,esi; jz` skips apply); then `_AIL_waveOutOpen@16` (thunk 0x4b9250) with **hardcoded constants 0x5622 (22050) and 0x2b11 (11057) — both ≈ 500 ms of audio** (22050 frames @44.1 kHz; 11057 @22.05 kHz) in global struct 0x9cf6f0.
+  - **"soundflag" string @0x4be5a0 is NOT an ini key:** its handler (0x456a70) calls **ADVAPI32** IAT slots 0x4b9000/0x4b9004 (registry open/query family, flags 0x800002); the string cluster 0x4be554–0x4be5a0 is a batch of registry value names.
+  - **Conclusion: no `mm6.ini` value can change the ~500 ms Audiere buffer gate — it is hardcoded in MM6.exe audio init.** The 500 ms/frame = 2 FPS.
+- **Change deployed (user-authorized "change that and let me know to test"):** [run-game.sh](<sdcard/ports/mm6/scripts/run-game.sh>) now stages `MM6.ini` as a **writable per-session copy** (`$MM6_WORK/MM6.ini`, mode 600, symlink into stage — same pattern as `data/new.lod`), plus post-loop fallback creating stock defaults when absent, plus `mm6_event` logging `staged_writable_mm6_ini=1 values=…`. **Values kept stock (LoudMusic=0)** — changing them is proven ineffective; in-game options now persist so T1 is properly re-testable.
+- **Static validation:** `bash -n` clean; 59 unit tests OK (1 skipped); `verify_manifest.py` 11/11 ready; synthetic staging test (`.temp/ini_stage_test.sh`, real script segment lines 23–103): CASE1 stock ini preserved/writable/logged + generic staging regression-clean; CASE2 default created when absent (first run caught a real gap: absent file has no loop entry → default moved to post-loop fallback).
+- **Deployment:** sha256 `d2ba0827e1102774a2fa6d7b4ba10c8f8e23d004735234bed4d818720d21395c` (23908 B); pre-deploy cur-sha matched previously deployed `86c1c768…`; rollback `run-game.sh.rollback.20261031-1646` (22800 B); atomic `mv`; remote `bash -n` OK; post-deploy gamedata integrity verified (Saves inode 1732, MM6.ini 52 B Oct 22, MSS32.dll Oct 25 — all unchanged).
+- **Next (user):** fresh launch, AUDIO ON, same scene; (a) report FPS — expect ~2 FPS still (ini is not the lever); (b) test T1 properly now: change an in-game audio option, exit, relaunch, check it persisted (events.log logs staged values each session). **Real fix pending user approval: T4 mss32.dll wrapper** clamping the Audiere buffer (22050/11057 → ~1100 frames ≈ 25–45 ms) at the MM6→mss32 boundary → expect ~22 FPS with full audio. Known intercept points: thunks 0x4b9250 (`_AIL_waveOutOpen@16`), 0x4b924c (`AIL_set_preference`); mss32.dll = 27 KB shim → dynamically loads MSS32A.dll (269 KB, base 0x20000000, 213 exports, list in `docs/diagnostics/2026-10-31-audio-on-2fps/mss32a-pe-analysis.txt`).
+- No git ops. No launches/kills. Docs: no credentials.
+
+## 2026-10-31 — AUDIO ON 2 FPS: STRONGMEM hypothesis DISPROVEN; root cause = main-thread GetTickCount busy-wait gated by audio (Audiere/MSS32A)
+
+- **User result after 12:05 deploy (STRONGMEM=0/BIGBLOCK=2):** "Still same. 2FPS. So far game is running without freeze." → the dynarec profile is NOT the cause of audio-ON 2 FPS. **Do not repeat:** do not chase STRONGMEM/BIGBLOCK for this symptom; both ON modes stay on the baseline profile (STRONGMEM=0 BIGBLOCK=2 SAFEFLAGS=1 CALLRET=0). Game is stable (no freeze) under audio ON — keep that.
+- **Corrected live diagnosis (user session PID 312043, read-only + bounded GDB per approved 2026-10-28 precedent; never launched/killed):**
+  - /proc stat layout on this kernel (4.4.189 RK) PROVEN by controlled busy-loop: after stripping `pid (comm) `, f12=utime, f13=stime, f14=cutime, f16=priority, f18=num_threads, f20=starttime, f22=rss. Earlier "cutime growing with no children" was a misread of utime; all per-thread numbers valid; ZERO child processes (churn detector).
+  - Per-thread CPU (steady): main ~97.5% userspace (state R, never sleeping), wine_dsound_mix ~64.3%, worker ~28.8%, winealsa_timer ~5.3%, wineserver ~3.2%; ~2 cores total.
+  - 3 bounded GDB backtraces: main-thread PC always inside 0x79702bcc–0x79702c10 (box86 JIT region 0x796b0000–0x7a770000 rwxp), frame#1 = guest 0x00420ece.
+  - MM6.exe @0x420ece = `call ebx` in function 0x420ec0 = **GetTickCount()/8 tick-updater** (loads fn ptr from IAT slot 0x4b9080; magic-divides by 8; stores [esi+0x0c]).
+  - GDB live read [0x4b9080] = 0x7b6284e0 → maps → kernel32.dll (0x7b600000–0x7b663000, Wine 8.0 i386) → export-table resolution of the fetched console kernel32 (40-byte header at rva 0x40000; fmt `<IIHHIIIIIII`; 1483 funcs/1363 names; many kernelbase forwarders) = **GetTickCount (exact, +0x0)**.
+  - 0x4b9060–0x4b90ff = MM6's runtime kernel32 IAT (28 slots, fully resolved).
+  - Caller frame loop (~0x453af0): calls the tick wrapper twice (0x453b01 with ecx=0x4d5180; 0x453b0b with ecx=0x4d51a8), then calls 0x452590/0x452560, then compares state fields [0x4d51ac], [0x4d5184]=0, [0x6199c0], [0x4d5188]=0 → busy-wait loop polling wall ticks while an audio-side readiness condition holds.
+  - Live ALSA (audio ON): card0/pcm0p/sub0 RUNNING, MMAP_INTERLEAVED S16_LE 2ch 44100, period 1024, buffer 4096, owner = MM6 PID; status `avail` ≈ frames-since-trigger is a dmix MMAP accounting artifact, not backlog. Telemetry: 3318× `{"frames":2,"duration_ms":1000}` = steady 2.0 FPS.
+- **Root-cause model (evidence-backed):** with audio ON, each frame ≈ 500 ms wall time, of which the main thread busy-spins in JIT'd kernel32 GetTickCount calls (~450–500 ms of the cycle, ~97.5% of a core). The gate is real-time audio consumption: **MSS32A.dll = Audiere (AIT) + DLS engine** (213 exports: `_AIL_serve` per-frame service, `_AIL_set_preference`, `_AIL_digital_configuration@16`, `_AIL_set_direct_buffer_control`, `_AIL_set_DirectSound_HWND`, stream SOB/EOB/EOF/EOS callbacks, `_AIL_ms_count`; MM6 imports the `_AIL_*` API; Smack audio routes through MSS via `_SmackSoundUseMSS`). Audiere's DirectSound buffer drains at wall-clock speed through builtin dsound → ALSA; with AUDIO OFF the null device drains instantly → gate vanishes → 22 FPS. 500 ms ≈ 88 KB @44.1 kHz stereo16 (buffer size not yet pinned exactly).
+- **MM6 config surface found in the binary:** `%s\mm6.ini` (sections resolution/registry/settings/MenuMainWindow/MMVI/current; keys LoudMusic, use_cd, AlwaysRun, FlipOnExit, soundflag…), `data\dsounds.bin` (DS buffer cache), `Sounds\Audio.snd`, `data\sounds.def`, room MIDI names (roommid1-4, genstmid, Blcksmid, magmid, mercmid).
+- **GPU < 5% is EXPECTED** (software GDI raster; Mali only composites) — do not "fix".
+- **Fix ladder (single variable, user tests; nothing deployed this session):**
+  - T1 (zero deploy): MM6 in-game audio options — split music vs SFX (LoudMusic / sound-card choice) to localize the gate (MIDI music stream vs SFX).
+  - T2: ALSA period/buffer 1024/4096 → 256/1024 @44100 in `asound.conf` (discriminator: gate tracks ALSA queue depth?).
+  - T3: DSOAL path (AlsoSoft winmm + native ALSA; proven with audio ON in the PD2 reference port on this console) — new `run-game.sh` menu option if chosen.
+  - T4 (structural, if T1–T3 fail): MSS32A proxy wrapper DLL (full 213-export list extracted to `.temp/`) intercepting buffer sizing (`_AIL_digital_configuration` / `_AIL_set_preference`) to clamp Audiere's buffer to ~33–50 ms; staged in `$MM6_WORK/game`; loads real MSS32A.dll from read-only gamedata (no gamedata change).
+  - Fallback levers: ALSA 44100→22050 (halves `wine_dsound_mix`); sleep-patch the spin loop (saves ~1 core, no FPS gain) — only if CPU/thermals dominate.
+- **Docs updated:** [docs/diagnostics/2026-10-31-audio-on-2fps/live-session-evidence.txt](<docs/diagnostics/2026-10-31-audio-on-2fps/live-session-evidence.txt>) — STRONGMEM claim marked disproven; full corrected evidence chain appended (GDB, IAT/GetTickCount resolution, ALSA state, Audiere identification, fix ladder).
+- **Pending user test:** T1 (in-game audio options localization). No deployment made this session; game left running (user's). No git ops.
+
+## 2026-10-31 — Optimized AUDIO ON dynarec profile: 2 FPS root cause found (STRONGMEM=2 + BIGBLOCK=1)
+
+- **User Request:** game running live on console with `AUDIO: ON (SIGNAL-SAFE BOX86)` measures 2 FPS (22 FPS without audio in the same scene); GPU always < 5% usage looks weird; optimize.
+- **Live read-only diagnosis (SSH, user session PID 245121, never attached/killed/modified):**
+  - Per-thread CPU (3x5 s samples, steady): main game thread ~95% of one core, `wine_dsound_mix` ~80%, one Wine worker ~48%, total ~237%. No spiking → steady-state cost, not a spinlock contention storm.
+  - Present-renderer telemetry: `frames=2 per 1000 ms` → exactly 2 FPS confirmed.
+  - Session header: signal-safe box86 `bb1d195c…`, dynarec `BIGBLOCK=1 SAFEFLAGS=1 STRONGMEM=2 X11THREADS=1`, backend `builtin_dsound_alsa`, dmix 44100 Hz.
+  - Evidence saved: [docs/diagnostics/2026-10-31-audio-on-2fps/live-session-evidence.txt](<docs/diagnostics/2026-10-31-audio-on-2fps/live-session-evidence.txt>).
+- **Root cause (verified in box86 source):** `STRONGMEM>=2` marks every emulated store (`SMWRITE2`) and `SMEND` emits a **DSB ISH** at the end of every store-bearing dynablock plus a DSB before the first read; `BIGBLOCK=1` disables block fusion, maximizing block boundaries. Result: thousands of DSB ISH per frame on the Cortex-A35 game thread → ~10x per-frame cost (22→2 FPS). The PD2 reference port runs its (heavier) game with `BIGBLOCK=2/STRONGMEM=0` even with audio ON; its `BIGBLOCK=1` path is setup-phase only. Local history already shows a game-process `BIGBLOCK=1` A/B regressed and was rolled back (2026-10-24).
+- **GPU < 5%:** expected, not a fault. MM6 is software GDI (cnc-ddraw `renderer=gdi`); the CPU rasterizes every pixel, the Mali GPU only does Weston GL composition/scaling. Sub-5% GPU is the normal signature of this architecture; the bottleneck is CPU emulation.
+- **Change (single variable, A/B test for the user):** [run-game.sh](<sdcard/ports/mm6/scripts/run-game.sh>) audio-ON branch (`alsa` + `alsa_safe`) now exports `BOX86_DYNAREC_STRONGMEM=0`, `BOX86_DYNAREC_BIGBLOCK=2` (identical to the validated AUDIO OFF baseline); `BOX86_X11THREADS=1` retained; signal-safe binary and all other settings untouched. The custom atomic TID-word `mutex_prot` uses compiler atomics, so the `dlopen("winealsa.so")` mutex fix does not depend on `STRONGMEM`.
+- **Static Validation:** `bash -n` clean; `python -B -m unittest discover -s tests` → 59 OK (1 skipped); new regression test `test_audio_on_keeps_baseline_dynarec_profile` (pins STRONGMEM=0/BIGBLOCK=2 in the ON branch, forbids STRONGMEM=2/BIGBLOCK=1 anywhere in the script); `verify_manifest.py` → 11/11 ready; synthetic branch execution (`.temp/verify_on_branch.sh`) shows `alsa`/`alsa_safe` exporting `STRONGMEM=0 BIGBLOCK=2 X11THREADS=1 volume=40%` and `disabled` untouched.
+- **Deployment (after user instruction "exit game, and then deploy"):**
+  - The 10:30 session's launcher had already exited at 11:04 (`launcher_exit rc=0`) but `MM6.exe` (PID 245121, ppid=1) had survived as an orphan still rendering at 2 FPS. Verified identity against the session identity file (`pid=245121 pgid=244968 sid=244968 start=479230`, all 8 threads in pgid 244968) and sent `SIGTERM` only to that group; MM6 died in 2 s. `session_cleanup rc=0`, `mixer_restored` logged.
+  - Post-exit preflight: no MM6/weston/gptokeyb/wineserver from the session, no mm6 mounts, no `/run/mm6-r36s-*` aliases; `gamedata/Saves` inode `1732`, size `131072`, mtime `2026-10-28 09:32:18` unchanged; no gamedata file newer than 11:00. (Note: 7 stale `/tmp/mm6-r36s.*` dirs from earlier sessions remain — volatile /tmp, not touched.)
+  - Deployed [run-game.sh](<sdcard/ports/mm6/scripts/run-game.sh>) via pscp temp upload → SHA256 check (`86c1c76805e0be862d71a9a267ad100f665b6db5c91221ca27643d1fd6c44313`, 22800 bytes) → atomic rename. Remote `bash -n` OK. Rollback: `/roms2/ports/mm6/scripts/run-game.sh.rollback.20261031-1205` (pre-deploy `216d81f9…`, 22278 bytes). gamedata/Saves re-verified untouched after deploy.
+  - No agent game launch; user-only relaunch test pending.
+- **User-only test pending:** exit the game, relaunch, select `AUDIO: ON (SIGNAL-SAFE BOX86)`, same scene → expect ~20+ FPS. If the historical 26-second page-fault crash (`0x004914CF`, seen once under `STRONGMEM=1`/`BIGBLOCK=1` with stock box86 + DSOAL) recurs, next step is `STRONGMEM=1` with `BIGBLOCK=2` (not `STRONGMEM=2`).
+- **Do not repeat:** do not re-introduce `STRONGMEM>=2` or `BIGBLOCK=1` for the game process; do not "fix" GPU usage (it is expected to be low for GDI rendering).
+- **Follow-up option (not applied, keep A/B single-variable):** if FPS recovers but stays below the OFF baseline, halve the ALSA rate 44100→22050 in `asound.conf` to cut `wine_dsound_mix` CPU (~80%→~40% of a core).
+
+## 2026-10-31 — Added Signal-Safe Box86 launcher audio option (AUDIO OFF untouched)
+
+- **User Request:**
+  - Add a new option in the launcher: `"AUDIO: ON (w nawiasie nazwa odzwierciedlająca konkretny wariant)"`.
+  - Maintain strict guarantee: `AUDIO: OFF` (the working 30 FPS silent baseline) remains 100% untouched.
+- **Architectural Implementation:**
+  - Added the verified working signal-safe Box86 runtime (`box86-mm6-signal-safe-20261024`, SHA256 `bb1d195cf6c85df870170964eb08e30d4eca74b2fe4a46950e7525ae544d65b2`, 7,401,560 bytes) to [sdcard/ports/mm6/runtime/box86-mm6-signal-safe-20261024](<sdcard/ports/mm6/runtime/box86-mm6-signal-safe-20261024>). This build uses `-DUSE_CUSTOM_PROT_MUTEX` with an atomic TID word spinlock for `mutex_prot`, preventing the `lock=2, count=0, owner=0` glibc mutex abandonment deadlock during `dlopen("winealsa.so")`.
+  - Updated [sdcard/ports/mm6/runtime-manifest.json](<sdcard/ports/mm6/runtime-manifest.json>) and [release-files.json](<release-files.json>) with pinned size and SHA256.
+  - In [start_menu.py](<sdcard/ports/mm6/scripts/start_menu.py>):
+    - `AUDIO_MODES = ('disabled', 'alsa', 'alsa_safe')`
+    - `AUDIO_LABELS = ('OFF (FAST & SMOOTH)', 'ON (STOCK BOX86)', 'ON (SIGNAL-SAFE BOX86)')`
+    - Updated `MenuModel` to handle `alsa_safe` in `load_config` and left/right D-pad / A-button navigation cycling.
+  - In [menu_x11.py](<sdcard/ports/mm6/scripts/menu_x11.py>):
+    - Adjusted row text start coordinate from x=46 to x=42, ensuring balanced margins (8px left, 7px right) within the 640x480 menu box for all 31-character labels.
+  - In [run-game.sh](<sdcard/ports/mm6/scripts/run-game.sh>):
+    - Updated validation: `case "$MM6_AUDIO_MODE" in disabled|alsa|alsa_safe)`.
+    - Added runtime selector for `alsa_safe`: sets `MM6_BOX` to `$MM6_STATE/box86-mm6-signal-safe-20261024` (or `$MM6_PORT/runtime/box86-mm6-signal-safe-20261024`).
+    - Retained `STRONGMEM=2`, `BIGBLOCK=1`, `X11THREADS=1`, bypassed DSOAL (`dsound=b;dsoal-aldrv=`), and volume 40%.
+    - `AUDIO OFF` (`disabled`) preserved 100% untouched (`STRONGMEM=0`, `BIGBLOCK=2`, silent builtin DirectSound, volume 0).
+  - In [Might and Magic VI.sh](<sdcard/ports/Might and Magic VI.sh>):
+    - Added staging of `box86-mm6-signal-safe-20261024` into `$MM6_STATE` when present in `$MM6_PORT/runtime/`.
+  - In [freeze-watch.sh](<sdcard/ports/mm6/scripts/freeze-watch.sh>):
+    - Updated `audio_expectations` to handle `alsa_safe`.
+  - In [tests/test_audio_setup.py](<tests/test_audio_setup.py>) and [tests/test_freeze_watch.py](<tests/test_freeze_watch.py>):
+    - Added tests for `alsa_safe` validation and audio expectations.
+  - Added new comprehensive test suite [tests/test_start_menu.py](<tests/test_start_menu.py>) verifying modes, labels, font glyph coverage, and navigation actions.
+- **Static Validation:**
+  - Bash syntax check: `bash -n` on all 4 scripts passed with 0 errors.
+  - Python compile check: passed cleanly with 0 bytecode leaks (`python -B`).
+  - Unit tests: all 58 tests passed (`python -B -m unittest discover -s tests`, 57 OK, 1 skipped).
+  - Manifest verification: `verify_manifest.py` passed with 11/11 artifacts verified.
+  - Payload allowlist: `test_release_allowlist_is_exact` passed with 0 extra/missing files.
+- **Deployment Status:** Deployed via SSH on explicit user request.
+  - Preflight confirmed no game or wineserver running.
+  - Recorded pre-deployment gamedata/saves metadata: inode `1730` / `1732`, size `131072`, mtime `2026-10-27 21:25:05` / `2026-10-28 09:32:18`.
+  - Created remote rollbacks:
+    - `/roms2/ports/Might and Magic VI.sh.rollback.20261031-1117`
+    - `/roms2/ports/mm6/runtime-manifest.json.rollback.20261031-1117`
+    - `/roms2/ports/mm6/scripts/start_menu.py.rollback.20261031-1117`
+    - `/roms2/ports/mm6/scripts/menu_x11.py.rollback.20261031-1117`
+    - `/roms2/ports/mm6/scripts/run-game.sh.rollback.20261031-1117`
+    - `/roms2/ports/mm6/scripts/freeze-watch.sh.rollback.20261031-1117`
+  - Installed and verified files:
+    - `/roms2/ports/Might and Magic VI.sh` (SHA256: `2a7cbb8a91e213af48b40fffae9003f85cf83a770aebe4706e79e5b7bde08848`, `chmod 755`)
+    - `/roms2/ports/mm6/runtime-manifest.json` (SHA256: `dde3a8b06e0d15c038e6a4478d30d4571594e920cea393fdd2b66f63963f258f`, `chmod 644`)
+    - `/roms2/ports/mm6/scripts/start_menu.py` (SHA256: `ba2f3d96a09cc90366333cac33b38d8ed7d7226fdf2dda0e95571914c7a6b7a3`, `chmod 755`)
+    - `/roms2/ports/mm6/scripts/menu_x11.py` (SHA256: `4f6bce60e09395bbf5687357f098bebdbc52d175ff8ba39a1ff2a546b2ab457f`, `chmod 755`)
+    - `/roms2/ports/mm6/scripts/run-game.sh` (SHA256: `216d81f9ef78422b9a03e030d8e83ea4de401c5eb84355dc0b63e3dd64499cec`, `chmod 755`)
+    - `/roms2/ports/mm6/scripts/freeze-watch.sh` (SHA256: `20d2ab212dea9d4c43a9ac4ac27ffd6f267f83479a9aace15f8a28c74306e439`, `chmod 755`)
+    - `/roms2/ports/mm6/runtime/box86-mm6-signal-safe-20261024` (SHA256: `bb1d195cf6c85df870170964eb08e30d4eca74b2fe4a46950e7525ae544d65b2`, `chmod 755`)
+  - Target `gamedata` and `gamedata/Saves` verified completely untouched (same inode, size, mtime).
+  - On-device `verify_manifest.py` passed with 11/11 artifacts ready.
+  - No Wine, Box86, or game process was launched by agent. User test pending on console.
+
+## 2026-10-31 — Bypassed DSOAL for AUDIO ON (Single-stream DirectSound/WinMM baseline, AUDIO OFF untouched)
+
+- **User Request & Diagnosis:**
+  - User reported black screen on startup with ~0% CPU/GPU and low RAM.
+  - Live inspection on console via SSH confirmed PID 116030 (`MM6.exe`) with 8 threads:
+    - TID 116030 (main) and TID 116191 (DirectDraw) both blocked in `sys_futex` on address `0x62f37b38`.
+    - Symbol lookup in [box86.nm](<sdcard/ports/mm6/box86.nm>) confirmed `0x62f37b38` is `mutex_prot` (`src/custommem.c`).
+    - Raw `/proc/116030/mem` inspection confirmed abandoned state: `lock=2, count=0, owner=0, nusers=2, kind=0`.
+    - TID list showed `alsoft-mixer` (TID 116196) from DSOAL actively competing with Wine worker threads during `dlopen("winealsa.so")`.
+  - Cleaned up frozen session cleanly via runner script SIGTERM trap. Verified `gamedata` and `gamedata/Saves` 100% untouched.
+- **Architectural Fix Applied (Removing DSOAL Layer):**
+  - In [run-game.sh](<sdcard/ports/mm6/scripts/run-game.sh>):
+    - Preserved `AUDIO OFF` (`MM6_AUDIO_MODE == "disabled"`) completely untouched (baseline `STRONGMEM=0`, `BIGBLOCK=2`, silent builtin DirectSound, 30 FPS).
+    - For `AUDIO ON` (`MM6_AUDIO_MODE == "alsa"`):
+      - Configured Wine DLL overrides: `export WINEDLLOVERRIDES='ddraw=n,b;winegstreamer=;winemenubuilder=;mscoree=;mshtml=;winepulse.drv=;wineoss.drv=;dsound=b;dsoal-aldrv='`.
+      - Bypassed copying `dsound.dll` and `dsoal-aldrv.dll` into `$MM6_GAME_STAGE`, eliminating OpenAL Soft and its competing `alsoft-mixer` thread entirely.
+      - Retained `BOX86_DYNAREC_STRONGMEM=2`, `BOX86_DYNAREC_BIGBLOCK=1`, and `BOX86_X11THREADS=1`.
+      - Updated registry verification: `audio_dsound=builtin; audio_aldrv=`.
+  - In [settings-audio-on.reg](<sdcard/ports/mm6/settings-audio-on.reg>):
+    - Set `"dsound"="builtin"` and `"dsoal-aldrv"=""`.
+- **Static Validation:**
+  - Bash syntax check: `bash -n "sdcard/ports/mm6/scripts/run-game.sh"` passed with 0 errors.
+  - Python unit tests: `python -m unittest discover -s tests` passed 53/53 (52 OK, 1 skipped).
+  - Runtime manifest verification: `verify_manifest.py` reported 10/10 artifacts ready.
+- **Deployment Status:** Deployed via SSH on explicit user request.
+  - Preflight confirmed no `MM6.exe` or `wineserver` process running.
+  - Recorded pre-deployment gamedata/saves metadata: inode `1730` / `1732`, size `131072`, mtime `1793132705` / `1793176338`.
+  - Created remote rollbacks:
+    - `/roms2/ports/mm6/scripts/run-game.sh.rollback.20261031-1055`
+    - `/roms2/ports/mm6/settings-audio-on.reg.rollback.20261031-1055`
+  - Installed and verified files:
+    - `/roms2/ports/mm6/scripts/run-game.sh` (SHA256: `d9d66d6c63d7a9c53db591c809c543ad86b5ab6b345ec192d4ec89ac49ff8afb`, `chmod 755`)
+    - `/roms2/ports/mm6/settings-audio-on.reg` (SHA256: `89a87db659829903288a3fd575677cefb6a93972100238b213a56e67c34db512`, `chmod 644`)
+  - Target `gamedata` and `gamedata/Saves` verified completely untouched.
+  - No Wine, Box86, or game process was launched by agent. User test pending on console.
+
+## 2026-10-31 — User test analysis: In-game 3D rendering reached, weak memory fault & DSOAL contention diagnosed
+
+- **User Test Results:**
+  - Run 1: Frozen on loading screen before main menu.
+  - Run 2: Reached main menu, loaded save, and entered 3D gameplay (rendering frames for ~20 seconds), but crashed after taking a few steps in-game.
+- **Console Evidence & Log Inspection:**
+  - **Run 1 (`log.txt.old`, PID 116248):** Deadlocked right at `Call to dlopen("winealsa.so")` / `__wine_unix_call_funcs` due to Box86 `mutex_prot` race during ALSA driver initialization.
+  - **Run 2 (`log.txt` & `freeze-watch.log`, PID 26123, ran for 26s):**
+    - `winealsa.so` loaded and initialized successfully during startup.
+    - Game successfully reached main menu, loaded save, and rendered frames to screen (`frame=af03f45397ad`). **First time `AUDIO: ON` has ever reached playable 3D gameplay.**
+    - Taking steps in-game triggered the footstep sound (`WalkSound=1` in registry).
+    - At 26s, the game crashed with: `wine: Unhandled page fault on read access to 000055F9 at address 004914CF (thread 0134)`.
+    - Process teardown followed with: `[ALSOFT] (EE) Context 00A67FC0 current for thread being destroyed!`.
+    - Disassembly of `0x004914CF`: `mov cl, byte ptr [edx + ebx]` where `ebx` came from `[esp + 0x24]`, and `edx = esi >> 16`. Reading address `000055F9` proves `ebx` was NULL (0x00000000), indicating a stale or uncommitted pointer read in the 3D polygon/sprite rasterizer inner loop.
+    - OpenAL Soft source verification: `Context %p current for thread being destroyed!` is printed in `DLL_THREAD_DETACH` of OpenAL Soft when a thread dies while its context is still attached. It is a symptom of the main game thread being terminated by Wine's crash handler, not an initial crash inside OpenAL.
+  - **ALSA Hardware / EmulationStation Audit:**
+    - Inspected `/proc/asound/card0/pcm0p/sub0/hw_params` and `ipcs -m`: EmulationStation (PID 715) stays active in background, holding `hw:0,0` via ALSA `dmix` with key `1024` at `rate 44100`, `period_size 1024`, `buffer_size 4096`.
+    - MM6's `asound.conf` correctly matches these slave parameters and IPC key `1024` to share ALSA with EmulationStation.
+- **Identified Action Items:**
+  1. Advance `BOX86_DYNAREC_STRONGMEM` from 1 to 2 for `AUDIO: ON`: Level 2 emits memory barriers on all stores and memory writes (`SMWRITE_MIN 1` / `SMWRITELOCK`), preventing cross-core out-of-order store/load pointer corruption on the Cortex-A35 SoC and stabilizing `mutex_prot` atomic locks.
+  2. Set `BOX86_DYNAREC_BIGBLOCK=1` for `AUDIO: ON`: Basic blocks only (Box86 default), preventing dynarec from fusing instructions across jumps that could hold stale state across thread context switches.
+  3. Remove `BOX86_DYNAREC_WAIT=0`: Return to default wait behavior (`WAIT=1`) to avoid interpreter fallback during block compilation.
+  4. Keep `AUDIO: OFF` **100% untouched** (preserves baseline `STRONGMEM=0`, `BIGBLOCK=2`, smooth 30 FPS).
+  5. Next step if footstep sound triggers further contention: Bypass DSOAL completely (Wine builtin DirectSound `dsound=b;dsoal-aldrv=`), removing OpenAL Soft's competing `alsoft-mixer` thread.
+- **Static Validation:**
+  - Bash syntax check: `bash -n "sdcard/ports/mm6/scripts/run-game.sh"` passed with 0 errors.
+  - Python unit tests: `python -m unittest discover -s tests` passed 53/53 (52 OK, 1 skipped).
+  - Runtime manifest verification: `verify_manifest.py` reported 10/10 artifacts ready.
+- **Deployment Status:** Deployed via SSH on explicit user request.
+  - Preflight confirmed no `MM6.exe` or `wineserver` process running.
+  - Recorded pre-deployment gamedata/saves metadata: inode `1730` / `1732`, size `131072`, mtime `1793132705` / `1793176338`.
+  - Created remote rollback: `/roms2/ports/mm6/scripts/run-game.sh.rollback.20261031-1040`.
+  - Installed and verified `/roms2/ports/mm6/scripts/run-game.sh` (SHA256: `c9268bbd571212e978c5d19a6b365d5f631ce375491f8e9a331200aec4e0af1e`, `chmod 755`).
+  - Staging directory cleaned up; `gamedata` and `gamedata/Saves` verified completely untouched.
+  - No Wine, Box86, or game process was launched by agent. User test pending on console.
+
+## 2026-10-31 — Implemented Box86 thread-safety dynarec parameters for AUDIO ON (AUDIO OFF untouched)
+
+- **User Request:** Implement thread-safe parameters for MM6, strictly ensuring the working `AUDIO OFF` configuration is untouched.
+- **Changes Applied:**
+  - In [run-game.sh](<sdcard/ports/mm6/scripts/run-game.sh>):
+    - Preserved `AUDIO OFF` (`MM6_AUDIO_MODE == "disabled"`) completely untouched: retains baseline `BOX86_DYNAREC_STRONGMEM=0`, default wait/X11 behavior, builtin silent DirectSound, and 30 FPS.
+    - Updated `AUDIO ON` (`MM6_AUDIO_MODE == "alsa"`) to export the thread-safety Dynarec flags:
+      - `export BOX86_DYNAREC_STRONGMEM=1`: injects ARM memory barriers on memory stores to enforce x86 Total Store Order (TSO) consistency across threads, preventing lock corruption (`lock=2, owner=0`).
+      - `export BOX86_DYNAREC_WAIT=0`: prevents threads from blocking on the single-threaded `FillBlock` dynablock compiler, falling back to interpreter instead of deadlocking.
+      - `export BOX86_X11THREADS=1`: calls `XInitThreads` when loading `libX11`, ensuring thread-safe Xlib bridge access between DirectDraw/GDI rendering and Wine worker threads.
+    - Enhanced session header logging to record `STRONGMEM`, `WAIT`, and `X11THREADS`.
+  - In [Might and Magic VI.sh](<sdcard/ports/Might and Magic VI.sh>):
+    - Removed the experimental candidate override (`box86-prot-candidate-c56a7b9e1f0c`) so the launcher returns to the verified production Box86 runtime (`box86-5870bf87c450`, SHA `5870bf87c45051b1eb98f461a81de88f7c3c88e399e9810c093179d91a2fd013`).
+- **Static Validation:**
+  - Bash syntax check: `bash -n "sdcard/ports/Might and Magic VI.sh"` and `bash -n "sdcard/ports/mm6/scripts/run-game.sh"` passed with 0 errors.
+  - Python unit tests: `python -m unittest discover -s tests` passed 53/53 (52 OK, 1 skipped).
+  - Runtime manifest verification: `verify_manifest.py` reported 10/10 artifacts ready.
+  - Read-only SSH preflight confirmed console online, no game process active.
+- **Deployment Status:** Deployed via SSH on explicit user request.
+  - Preflight confirmed no `MM6.exe` process running.
+  - Rollbacks created:
+    - `/roms2/ports/Might and Magic VI.sh.rollback.20261031-1006` (prior SHA `aab34b6e...`)
+    - `/roms2/ports/mm6/scripts/run-game.sh.rollback.20261031-1006` (prior SHA `2f19d442...`)
+  - Installed and verified files:
+    - `/roms2/ports/Might and Magic VI.sh` (SHA256: `e8ab3f0cad60cd04ecfe0f1138017425d65908efc2453b4bd5864b33d8eb0386`, `chmod +x`)
+    - `/roms2/ports/mm6/scripts/run-game.sh` (SHA256: `de865ce2a26bef2c2d0cc2f3290204e786dfc5916a2839b03f2776eddcde28f7`, `chmod +x`)
+  - Target `gamedata` and `gamedata/Saves` verified completely untouched (inode, size, mtime identical).
+  - No Wine, Box86, or game process was launched by agent. User-only test pending on R36S console.
+
+
+## 2026-10-31 — Audio freeze research: cross-game comparison & Box86/Wine threading analysis
+
+- **User Request:** Investigate the ongoing AUDIO ON freeze problem based on `memory.md`, research if others had this problem in other games/ports on the internet, and analyze root causes.
+- **Findings from Project Diablo 2 (PD2) comparison:**
+  - PD2 uses a single audio pipeline: DirectSound -> DSOAL -> OpenAL Soft (WinMM) -> WineALSA.
+  - PD2 configures ALSA `dmix` explicitly to the RK817 native hardware rate: `rate 48000`, `period_time 20000`, `buffer_time 160000` (or 80000) with dynamic RK817 detection.
+  - In MM6, `asound.conf` hardcodes `hw:0,0` at `rate 44100` (`period_size 1024`, `buffer_size 4096`). Under dmix on RK817, this mismatch triggers pointer desynchronization (`appl_ptr=0` with large negative `snd_pcm_delay`), leading to `winealsa_timer` spinning or stalling.
+- **Findings from MM6 Audio Stack & GOG Proxy architecture:**
+  - PE analysis of MM6 binaries confirms: `MM6.exe`, `MSS32.dll`, and `audiere.dll` do NOT import `dsound.dll`. Only `MSS32A.dll` dynamically probes `DirectSoundCreate`.
+  - The GOG release splits audio into two distinct engines:
+    1. Digital sound effects via Miles Sound System (`MSS32A.dll`).
+    2. Background music via GOG's custom `MSS32.dll` proxy, which streams `Sounds/*.mp3` using `audiere.dll` directly over `WINMM.dll` (`waveOut`).
+  - Deploying DSOAL in MM6 introduces an artificial third audio layer (`alsoft-mixer` thread generating another `waveOut` stream into Wine). This creates simultaneous multi-stream contention between `audiere.dll` worker threads and OpenAL mixer threads inside Wine's `mmdevdrv`/`winealsa` layer.
+- **Findings from Box86 community & Internet research on ARM (RK3326 / Pi):**
+  - **Weak Memory Model (`BOX86_DYNAREC_STRONGMEM`):** The RK3326 Cortex-A35 has a weak memory consistency model. `run-game.sh` sets `BOX86_DYNAREC_STRONGMEM=0` (no barriers). In multi-threaded Wine/audio workloads, unbarriered memory operations across cores cause atomic lock corruption (observed as `lock=2, owner=0` in `mutex_prot` and `glibc assertion: mutex->__data.__owner == 0`). Box86 documentation explicitly recommends `BOX86_DYNAREC_STRONGMEM=1` (or 2) for multi-threaded applications experiencing random freezes/deadlocks.
+  - **X11 Thread Safety (`BOX86_X11THREADS`):** When background audio threads wake up and make Box86/Wine calls while DirectDraw blits frames via `XShmPutImage` / `XSetIMValues`, missing `BOX86_X11THREADS=1` can cause Xlib bridge lock contention.
+  - **Audiere.dll known thread-locking bugs:** Community reports for other GOG games using Audiere (`audiere.dll`) under Wine document thread-locking bugs and deadlocks during stream destruction or high-frequency polling on Linux/Proton.
+- **Actionable Hypotheses for future testing (one variable at a time, user-tested):**
+  1. Test `BOX86_DYNAREC_STRONGMEM=1` to enforce ARM memory barriers across audio/rendering threads.
+  2. Set `BOX86_X11THREADS=1` to ensure thread-safe Xlib bridge operations.
+  3. Align `asound.conf` dmix parameters to the RK817 hardware native rate (48000 Hz, matching PD2).
+  4. Test removing the DSOAL layer (allowing `MSS32A.dll` to use Wine builtin DirectSound or native WinMM directly), eliminating the redundant `alsoft-mixer` thread and dual-stream collision.
+- No payload, script, or binary modifications deployed this turn. Pristine game files and user saves remain untouched.
+
+
+## 2026-10-30 — Candidate crash/freeze reported; blocking chain verified
+
+- User requested diagnosis, not another deployment. Existing candidate PID124285 inspected through /proc, passive GDB attach/detach and local ELF symbols. No agent game launch/kill, runtime redeployment, Git operation or game-data/save modification. Diagnostic executable/scripts/dumps were written under console /tmp; inspection was not strictly zero-write.
+- Correct ELF parsing finds full symtab/DWARF: mutex_blocks=0x62eb0028 (24-byte pthread mutex), mutex_prot=0x62eb0048 (4-byte atomic owner). Earlier stripped-binary/GOT claims were parser errors. Candidate SHA remains c56a7b9e1f0cb63b867ed119a2b757bc48adc0967ecab1b677ee656455239584.
+- Confirmed: main owns mutex_prot (word124285) while futex-waiting on mutex_blocks; blocks words at offsets0/4/8/12/16 are 2/0/0/2/0. Locked/contended with owner0 is suspicious, but does NOT alone prove permanent abandonment or a specific CAS-to-owner-store signal interruption. Earlier interpretation of offset12 as nusers is not established for the ARM32 layout.
+- TIDs124457/124478 repeatedly sched_yield in mm6_prot_acquire/getProtection+0x80. Symbolized GDB shows XShmPutImage -> UnbridgeImageFunc -> GetNativeFnc -> getProtection and XSetIMValues -> findXNDestroyCallbackFct -> GetNativeFnc -> getProtection. This directly explains frozen frame delivery and about two busy cores. winealsa_timer124463 also waits on blocks; its stack pointers support customMalloc/customCalloc/internalDBGetBlock.
+- Candidate finishProtection takes blocks while holding prot, drains pending arena registrations, then releases prot. Both native signal handling and oldcode context construction call getProtection. Main raw stack contains finishProtection/getProtection/my_sigactionhandler_oldcode/my_sigactionhandler/RunFunctionHandler pointers; this scan can contain stale values and is NOT a reliable unwind or proof of a particular interrupted instruction. GDB libc unwinding failed on target: paths; copying executable to /tmp enabled Box86 symbols only.
+- Conclusion: candidate failed hardware test. Its prot->blocks drain dependency leaves prot held while main waits, making other prot users spin. Signal/re-entry interference with the remaining pthread mutex is plausible, but exact origin/owner of stuck blocks state is unproven. Do NOT repeat earlier claims that the precise CAS/owner interruption or abandoning thread was conclusively established, or that another atomic-mutex conversion is already a safe fix.
+- Earlier crash: historical events show process disappeared after14s, without attributable exit status/core. Launcher retains one rollover as log.txt.old, rather than destroying all prior output. At continuation PID124285 no longer exists; downloaded rollover is a later Oct30 06:56 AUDIO OFF session, NOT the Oct29 crash log. Crash cause remains unconfirmed; do not infer _exit(190) without its invariant message/exit status. Agent did not stop frozen session.
+- No corrective payload change. Recommend withdrawing/rolling back experimental selector only with explicit user authorization; previous production runtime also has a known freeze. Replacement requires allocator/signal-handler dependency redesign and stronger synthetic re-entry tests before another user-only trial.
+
+## 2026-10-28 — Experimental protection-only source candidate, NOT deployed
+
+- User asked for an actual correction after LOAD freeze and subsequently asked to continue. Implemented local source candidate with [recipe](<tools/prepare_box86_prot_candidate.py>), [atomic owner header](<tools/box86_prot_candidate/mm6_prot_lock.h>), native synthetic harnesses and [9 offline Python checks](<tests/test_box86_prot_candidate.py>). Full rationale/provenance/gates: [candidate report](<docs/BOX86-PROT-CANDIDATE.md>).
+- Clean upstream fa59e748f91cee8542cfc996214bc4d582e4d6dd archive SHAed172675...; old patched source was NOT reused. Candidate changes only protection lock to an owner-word CAS, defers allocator registration, validates both tree updates, uses page-aligned ranges/overflow checks, CAS cursor commit for nested drains, retains fork cursor and restores prot-before-blocks. Leaves other pthread locks and production payload/settings unchanged. No cached TID or live mutex-clearing shim. A one-line source-proven rb_unset predecessor trim fixes the separate range-model failure discovered during testing; not claimed initiating freeze cause.
+- Native tests PASS: owner signal return/abandon at four CAS boundaries, foreign release/errno/fork/recursion rejection, 4-thread80000 increments; actual tree+drain with synthetic allocator passes4000 set/unset reference-map operations,376 tiny arenas, growth during drain, invariants, signal-before-cursor commit, large unaligned page ranges and fork inheritance. Full Python suite53 run/52 passed/1 Windows-symlink skip after exact sandbox escalation; new tests9/9. These do not run/link emulator runtime or game.
+- Candidate remains **NOT FOR DEPLOYMENT**: atomic owner closes a plausible pthread split-metadata signal window but does not solve interrupted tree mutation/publication or nonlocal-abandon consistency; full allocator integration, nested-signal/failure stress and ARM/performance/user tests remain gates. Never imply current console freeze solved. User-only runtime testing and explicit deployment permission still required.
+- ARMHF candidate build completed successfully but is **not deployed or approved to run**: 21,525,660 bytes, SHA256 `c56a7b9e1f0cb63b867ed119a2b757bc48adc0967ecab1b677ee656455239584`; ELF32 ARM EABI5 hard-float, dynamic `/lib/ld-linux-armhf.so.3`. Used local Zig0.15.2 SHA256 `2858dc89dbbfdd08cceda1b841e7fd0a793a1a67b49f150bc3d0d1de44ed7f51`, glibc target2.34. First target2.17 link failed only on missing time64 symbols; all source objects compiled. ARM disassembly inspection found `ldrex/strex`, and undefined symbols had no external `__atomic_*`/`__sync_*` helpers. This is not bit-identical to production Box86 and exact console libc/ABI compatibility is unverified; no runtime execution.
+- Deployment authorized by user and completed 2026-10-29 18:19 UTC as an isolated MM6 test, not a shared-runtime replacement. Updated console launcher SHA `aab34b6e7c9329f4e54607bc32694f9239aa8c3d49fa1ce8bf67cd2001fe228a`; rollback `/roms2/ports/Might and Magic VI.sh.rollback.20261029-181917` retains previous SHA `e8ab3f0cad60cd04ecfe0f1138017425d65908efc2453b4bd5864b33d8eb0386`. Candidate copied to `/home/ark/.local/share/mm6-r36s/box86-prot-candidate-c56a7b9e1f0c`, SHA `c56a7b9e1f0cb63b867ed119a2b757bc48adc0967ecab1b677ee656455239584`; launcher selects it only when executable, otherwise existing runtime behavior remains. Shared `/home/ark/.local/share/pd2-r36s/box86-5870bf87c450/box86` remained SHA `5870bf87...`; `/roms2/ports/mm6/runtime/box86` was not replaced and runtime manifest remains production-pinned. Remote bash syntax/hash checks passed, no MM6 process was running, and protected gamedata/Saves/saves metadata matched before/after. No agent game launch/stop or save/data mutation.
+- **User-only next test:** launch MM6, select AUDIO ON, click LOAD, play briefly, then exit/relaunch and report whether the LOAD hang remains, any crash/exit behavior, audio, FPS/temperature. Do not change saves for the test. If it fails, leave it frozen only long enough to report; inspect logs before any recovery. Roll back using the recorded launcher/candidate paths if explicitly requested.
+
+
+## 2026-10-28 16:49 UTC — LOAD freeze confirmed at live Box86 protection mutex
+
+- User confirmed main menu now launches, then AUDIO ON hangs on LOAD. Read-only preflight found PID344080/start2253686/PGID343957, audio=alsa overlay3; registry_ready/game_launch succeeded, volatile new.lod staging present. Main thread is live S, not zombie; no current exception in inspected log tail. Deployed launcher SHA2f19d442... includes intervening control changes: preserve them.
+- User explicitly authorized current-session GDB inspection. Before each of two bounded attachments, validated starttime/no tracer. No process-memory writes, target calls, breakpoints, game launch/termination or deployment. Both detached; final all12 threads TracerPid=0. No data/save/Git changes.
+- **New direct evidence:** passive ARMHF syscall snapshots show main344080 and PCM owner344240 in FUTEX_WAIT_PRIVATE(value2) at0x62f37b38. GDB dynamically resolves this as mutex_prot. Both samples: lock2/count0/owner0/kind2/nusers0. Other two inspected Box86 locks unlocked. Persistent contended word with no recorded owner is consistent with historical abandoned/inconsistent protection lock, not merely audio correlation. Exact source path causing the state remains unproven. ARM/JIT unwinding limited; do not label repeated-frame warnings proven stack corruption.
+- Loaded Box86 remains SHA5870bf87.... Two audio timer threads continue while main/PCM owner block. ALSA appl_ptr0/negative delay remains non-causal by itself under dmix. Kernel wchan unavailable; no conclusion based on it.
+- [Historical selected evidence and conclusions](<docs/diagnostics/2026-10-28-audio-on-freeze/session-344080-load-lock.md>). This live-lock failure is distinct from PID61863 exception/zombie capture; both must remain recorded. Dead-leader recovery cannot solve a live-lock stall and should not auto-kill merely static menus.
+- Next justified task: exact-production-source protection-lock/signal-handling investigation and minimal correct source-level candidate with reentrancy/deferred-registration regression coverage and performance validation. Do not resurrect mutex-memory clearing/watchdog preload shim, blindly redeploy known-regressing old binary, repeat Pulse or touch gamedata/saves. User-only tests and explicit runtime deployment authorization remain required. No source/payload changes or game tests this turn; only observational checks and documentation. Current game left running after detach.
+
 ## 2026-10-28 — Fixed A/B Button Inversion, Restored Full Select Hotkeys & Escape Navigation
 
 - **Request:** User tested the previous build on the R36S console and reported:

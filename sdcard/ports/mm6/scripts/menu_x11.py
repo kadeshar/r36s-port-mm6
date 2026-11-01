@@ -419,7 +419,7 @@ class Screen:
             is_sel = (i == menu.row)
             prefix = '> ' if is_sel else '  '
             color = (255, 225, 100) if is_sel else (185, 175, 160)
-            self._text(46, 118 + 50 * i, prefix + label, color, deadline)
+            self._text(42, 118 + 50 * i, prefix + label, color, deadline)
 
         # Decorative footer divider lines
         self._rectangles([(40, 334, 560, 1)], (25, 45, 95), deadline)

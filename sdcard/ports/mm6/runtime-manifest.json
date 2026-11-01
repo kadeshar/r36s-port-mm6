@@ -9,6 +9,12 @@
       "sha256": "5870bf87c45051b1eb98f461a81de88f7c3c88e399e9810c093179d91a2fd013"
     },
     {
+      "file": "runtime/box86-mm6-signal-safe-20261024",
+      "kind": "optional-runtime",
+      "bytes": 7401560,
+      "sha256": "bb1d195cf6c85df870170964eb08e30d4eca74b2fe4a46950e7525ae544d65b2"
+    },
+    {
       "file": "runtime/wine-8.0-x86.tar.xz",
       "kind": "runtime",
       "bytes": 31185272,

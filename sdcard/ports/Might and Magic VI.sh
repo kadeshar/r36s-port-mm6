@@ -94,6 +94,12 @@ if [[ -z "${MM6_BOX:-}" || ! -x "${MM6_BOX:-}" ]]; then
     chmod 755 "$MM6_BOX"
   fi
 fi
+if [[ -f "$MM6_PORT/runtime/box86-mm6-signal-safe-20261024" ]]; then
+  if [[ ! -x "$MM6_STATE/box86-mm6-signal-safe-20261024" || $(stat -c %s "$MM6_STATE/box86-mm6-signal-safe-20261024" 2>/dev/null) != $(stat -c %s "$MM6_PORT/runtime/box86-mm6-signal-safe-20261024" 2>/dev/null) ]]; then
+    cp -f "$MM6_PORT/runtime/box86-mm6-signal-safe-20261024" "$MM6_STATE/box86-mm6-signal-safe-20261024"
+    chmod 755 "$MM6_STATE/box86-mm6-signal-safe-20261024"
+  fi
+fi
 [[ -d "${MM6_WINE:-}" && -x "${MM6_BOX:-}" ]] || { mm6_log "runtime_missing wine=${MM6_WINE:-unset} box=${MM6_BOX:-unset}"; exit 1; }
 mm6_log "runtime_selected wine=$MM6_WINE box=$MM6_BOX"
 

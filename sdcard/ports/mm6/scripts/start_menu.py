@@ -3,7 +3,7 @@
 
 Direct CORE X11 client (DISPLAY=:0) with evdev gamepad input.
 Provides audio and performance-overlay choices before launching Wine/MM6.
-Outputs a fixed protocol: 'audio=<disabled|alsa> fps=<0|1|2|3|4>'
+Outputs a fixed protocol: 'audio=<disabled|alsa|alsa_safe> fps=<0|1|2|3|4>'
 Exit 10 means cancel/exit.
 """
 import os
@@ -31,8 +31,8 @@ PAD_ACTIONS = {
     0x2c1: 'accept',
 }
 
-AUDIO_MODES = ('disabled', 'alsa')
-AUDIO_LABELS = ('OFF (FAST & SMOOTH)', 'ON (DIRECTSOUND)')
+AUDIO_MODES = ('disabled', 'alsa', 'alsa_safe')
+AUDIO_LABELS = ('OFF (FAST & SMOOTH)', 'ON (STOCK BOX86)', 'ON (SIGNAL-SAFE BOX86)')
 OVERLAY_LEVELS = ('OFF', 'LEVEL 1', 'LEVEL 2', 'LEVEL 3', 'LEVEL 4')
 
 # Built-in 5x7 font
@@ -88,7 +88,13 @@ class MenuModel:
     def __init__(self):
         cfg = load_config()
         self.row = 2  # default focus on "START GAME"
-        self.audio_idx = 1 if cfg.get('audio') in ('alsa', 'directsound', 'pulse') else 0
+        audio_cfg = cfg.get('audio')
+        if audio_cfg in ('alsa_safe', 'signalsafe', 'safe'):
+            self.audio_idx = 2
+        elif audio_cfg in ('alsa', 'directsound', 'pulse', 'stock', 'alsa_stock'):
+            self.audio_idx = 1
+        else:
+            self.audio_idx = 0
         raw_fps = cfg.get('fps', '0')
         if raw_fps in ('0', '1', '2', '3', '4'):
             self.fps_level = int(raw_fps)
@@ -123,7 +129,8 @@ class MenuModel:
             self.row = (self.row + (-1 if act == 'up' else 1)) % 4
         elif act in ('left', 'right'):
             if self.row == 0:
-                self.audio_idx = (self.audio_idx + 1) % len(AUDIO_MODES)
+                step = -1 if act == 'left' else 1
+                self.audio_idx = (self.audio_idx + step) % len(AUDIO_MODES)
             elif self.row == 1:
                 step = -1 if act == 'left' else 1
                 self.fps_level = (self.fps_level + step) % len(OVERLAY_LEVELS)
