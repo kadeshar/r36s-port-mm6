@@ -1,5 +1,45 @@
 # MM6 port — session memory (newest first)
 
+## 2026-11-01 — Performance Overlay Header Version Update ("MM6 {Version}")
+
+- **User request:**
+  - Change performance overlay header: currently shows `"R36S 1.0"`; change that to `"MM6 {Version}"` where `{Version}` is the real port version (currently `1.0-test.1`).
+- **Architectural & implementation details:**
+  - **Dynamic Port Version Resolution (`resolve_port_version`):**
+    - Implemented `resolve_port_version(version=None)` in `sdcard/ports/mm6/scripts/overlay/x11_hud.py`:
+      1. Explicit `version` argument if passed.
+      2. Environment variables `MM6_PORT_VERSION` or `PORT_VERSION` (exported by `Might and Magic VI.sh`, `weston-session.sh`, and `run-game.sh`).
+      3. Reads `port_version` from `sdcard/ports/mm6/runtime-manifest.json` (`1.0-test.1`).
+      4. Safe fallback to `'1.0-test.1'`.
+  - **X11 HUD Level 4 Header & Layout Adjustments:**
+    - Updated `X11HUD.__init__` in `sdcard/ports/mm6/scripts/overlay/x11_hud.py` to accept optional `version=None` and initialize `self.version = resolve_port_version(version)`.
+    - Increased `LEVEL4_WIDTH` from `205` to `215` to comfortably accommodate `"Time HH:MM:SS"` on the left and `"MM6 1.0-test.1"` (14 chars, 98 px) on the right with a clean 10 px middle gap and 8-9 px border padding.
+    - Updated `_render_level_4` to dynamically compute right-aligned X coordinate `ver_x = max(8, self.width - 8 - len(ver_text) * 7)` and render `MM6 {self.version}` with `C_MUTED`.
+  - **Performance Overlay Daemon Integration:**
+    - Updated `sdcard/ports/mm6/scripts/overlay/performance_overlay.py` to accept `--version` CLI argument, log `version={port_version}`, and pass `version=port_version` to `X11HUD`.
+    - Updated `sdcard/ports/mm6/scripts/run-game.sh` when launching `performance_overlay.py` (for both game leader and explorer fallback) to pass `--version "$PORT_VERSION"`.
+  - **Testing & Subprocess Robustness:**
+    - Added `test_x11_hud_version_resolution_and_level4_header` in `tests/test_overlay_tracker.py` testing default version resolution, environment overrides, explicit parameter override, width, and `FONT_6X9` glyph coverage for `"MM6 1.0-test.1"`.
+    - Updated `tests/test_layout.py` static assertions: verified `"R36S 1.0"` is absent and `"MM6 {self.version}"` is present.
+    - Updated `tests/test_audio_setup.py` synthetic bash subshells with `stdin=subprocess.DEVNULL` to avoid Windows/MSYS2 bash stdin stalls.
+- **Files changed:**
+  - `sdcard/ports/mm6/scripts/overlay/x11_hud.py`
+  - `sdcard/ports/mm6/scripts/overlay/performance_overlay.py`
+  - `sdcard/ports/mm6/scripts/run-game.sh`
+  - `tests/test_overlay_tracker.py`
+  - `tests/test_layout.py`
+  - `tests/test_audio_setup.py`
+- **Validation performed:**
+  - Unit tests: `python -m unittest discover -s tests` executed 75 tests (1 skipped) in ~10s, all passed.
+  - Python compilation & syntax: `py_compile` on all modified python scripts, `bash -n` on shell scripts.
+  - Console deployment & verification: Uploaded updated scripts to console `/roms2/ports/mm6/` over SSH (`192.168.50.135`), verified SHA256 hashes match local files 100%, and verified remote `X11HUD(level=4)` execution prints `VERSION: 1.0-test.1 WIDTH: 215`. User saves and gamedata untouched.
+- **Console access/deployment status:**
+  - Deployed to `/roms2/ports/mm6/scripts/overlay/` and `/roms2/ports/mm6/scripts/run-game.sh`.
+  - Timestamped backups created on console.
+  - All 6 user save files verified intact.
+- **User-only test still pending:**
+  - User to launch Might and Magic VI from EmulationStation on the R36S console with performance overlay enabled (Level 4, or toggled with FN+R1) and confirm `"MM6 1.0-test.1"` is displayed on the top right header.
+
 ## 2026-11-01 — Universal Handheld Controller Support Across All PortMaster Consoles
 
 - **User request:**

@@ -487,8 +487,8 @@ if [[ -n "$mm6_pid" ]]; then
   fi
   echo "Monitoring MM6.exe (PID: $mm6_pid)..."
   if [[ "${MM6_FPS_MODE:-0}" =~ ^[1-4]$ && -f "$MM6_PORT/scripts/overlay/performance_overlay.py" ]]; then
-    echo "[MM6] Starting performance overlay level=$MM6_FPS_MODE for PID $mm6_pid..."
-    setsid python3 -B "$MM6_PORT/scripts/overlay/performance_overlay.py" --level "$MM6_FPS_MODE" --pid "$mm6_pid" --work "$MM6_WORK" &
+    echo "[MM6] Starting performance overlay level=$MM6_FPS_MODE for PID $mm6_pid (version: $PORT_VERSION)..."
+    setsid python3 -B "$MM6_PORT/scripts/overlay/performance_overlay.py" --level "$MM6_FPS_MODE" --pid "$mm6_pid" --work "$MM6_WORK" --version "$PORT_VERSION" &
     overlay_pid=$!
     echo "[MM6] Performance overlay PID: $overlay_pid"
   fi
@@ -514,8 +514,8 @@ if [[ -n "$mm6_pid" ]]; then
 else
   echo "MM6 child PID not found; waiting on explorer PID: $explorer_pid"
   if [[ "${MM6_FPS_MODE:-0}" =~ ^[1-4]$ && -f "$MM6_PORT/scripts/overlay/performance_overlay.py" ]]; then
-    echo "[MM6] Starting performance overlay level=$MM6_FPS_MODE for explorer PID $explorer_pid..."
-    setsid python3 -B "$MM6_PORT/scripts/overlay/performance_overlay.py" --level "$MM6_FPS_MODE" --pid "$explorer_pid" --work "$MM6_WORK" &
+    echo "[MM6] Starting performance overlay level=$MM6_FPS_MODE for explorer PID $explorer_pid (version: $PORT_VERSION)..."
+    setsid python3 -B "$MM6_PORT/scripts/overlay/performance_overlay.py" --level "$MM6_FPS_MODE" --pid "$explorer_pid" --work "$MM6_WORK" --version "$PORT_VERSION" &
     overlay_pid=$!
     echo "[MM6] Performance overlay PID: $overlay_pid"
   fi

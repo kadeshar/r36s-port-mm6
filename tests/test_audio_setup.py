@@ -42,6 +42,7 @@ class AudioSetupTests(unittest.TestCase):
             if selection is not None:
                 env['MM6_AUDIO_MODE'] = selection
             result = subprocess.run([BASH, '--noprofile', '--norc', '-c', prefix],
+                                    stdin=subprocess.DEVNULL,
                                     env=env, capture_output=True, text=True, timeout=5)
             if "couldn't create signal pipe" in result.stderr:
                 self.skipTest("Bash cannot create its signal pipe in this sandbox")
@@ -68,7 +69,7 @@ amixer() { printf '  : values=bad\n'; }
 set_session_volume 40%
 [[ "$mixer_changed" == 0 ]]
 '''
-        result = subprocess.run([BASH, '-c', helper + body], capture_output=True,
+        result = subprocess.run([BASH, '-c', helper + body], stdin=subprocess.DEVNULL, capture_output=True,
                                 text=True, timeout=10)
         self.assertEqual(result.returncode, 0, result.stderr)
 
@@ -99,7 +100,7 @@ FAKE_RC=1
 if verify_registry_value key soundflag REG_DWORD 0x00000009; then exit 1; fi
 '''
             command = helper + f'\nMM6_WORK="{relative}"\n' + body
-            result = subprocess.run([BASH, '-c', command], cwd=ROOT,
+            result = subprocess.run([BASH, '-c', command], stdin=subprocess.DEVNULL, cwd=ROOT,
                                     capture_output=True, text=True, timeout=10)
             self.assertEqual(result.returncode, 0, result.stderr)
 
@@ -121,7 +122,7 @@ trap cleanup_game EXIT
 trap 'exit 143' TERM
 {action}
 '''
-                result = subprocess.run([BASH, '-c', helper + body],
+                result = subprocess.run([BASH, '-c', helper + body], stdin=subprocess.DEVNULL,
                                         capture_output=True, text=True, timeout=10)
                 self.assertEqual(result.returncode, expected, result.stderr)
                 self.assertEqual('RESTORE:' in result.stdout, changed == 1)

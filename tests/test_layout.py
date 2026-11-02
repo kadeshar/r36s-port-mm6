@@ -109,6 +109,8 @@ class MM6LayoutTests(unittest.TestCase):
         self.assertIn("HotkeyListener", overlay)
         self.assertIn("AVG", hud)
         self.assertIn("1% LOW", hud)
+        self.assertIn("MM6 {self.version}", hud)
+        self.assertNotIn("R36S 1.0", hud)
         self.assertNotIn("killall", launcher + run_game + weston)
         self.assertNotIn("C:\\Games\\Might and Magic 6", launcher + run_game + weston)
         self.assertNotIn("projectdiablo2", launcher + run_game + weston)
