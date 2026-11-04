@@ -81,6 +81,8 @@ prune_bundles() {
 progress_stamp() {
   local file
   [[ -n "${MM6_WORK:-}" ]] || return 1
+  # pd2-present.jsonl: fixed telemetry filename written by the pinned cnc-ddraw renderer build
+  # (compat/present-renderer). Renaming requires a ddraw.dll rebuild, not a script edit.
   for file in "$MM6_WORK/game/pd2-present.jsonl" "$MM6_WORK/pd2-present.jsonl"; do
     [[ -f "$file" && ! -L "$file" ]] || continue
     stat -c '%i:%s:%y' -- "$file" 2>/dev/null

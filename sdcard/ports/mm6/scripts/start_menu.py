@@ -36,7 +36,7 @@ PAD_ACTIONS = {
 
 
 def get_pad_actions():
-    if os.environ.get('MM6_SWAP_AB') == '1' or os.environ.get('PD2_SWAP_AB') == '1':
+    if os.environ.get('MM6_SWAP_AB') == '1':
         mapping = dict(PAD_ACTIONS)
         mapping[0x131] = 'cancel'
         mapping[0x130] = 'accept'

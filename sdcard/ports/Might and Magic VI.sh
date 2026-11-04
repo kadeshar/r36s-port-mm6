@@ -79,63 +79,39 @@ sync
 if [[ -w /proc/sys/vm/drop_caches ]]; then echo 3 > /proc/sys/vm/drop_caches 2>/dev/null || true; fi
 mm6_log 'memory_guard_applied'
 
-# Setup runtime paths (reuse existing pd2-r36s runtime or extract)
-if [[ -d "$HOME/.local/share/pd2-r36s/runtime-d77d023bd904/wine-8.0-x86" ]]; then
-  export MM6_WINE="$HOME/.local/share/pd2-r36s/runtime-d77d023bd904/wine-8.0-x86"
-  export MM6_BOX="$HOME/.local/share/pd2-r36s/box86-5870bf87c450/box86"
-  export MM6_PREFIX="$MM6_STATE/wineprefix"
-  if [[ ! -d "$MM6_PREFIX" && -d "$HOME/.local/share/pd2-r36s/wineprefix" ]]; then
-    cp -r "$HOME/.local/share/pd2-r36s/wineprefix" "$MM6_PREFIX"
-    ln -sfn ../drive_c "$MM6_PREFIX/dosdevices/c:" 2>/dev/null || true
-    ln -sfn / "$MM6_PREFIX/dosdevices/z:" 2>/dev/null || true
-    rm -f "$MM6_PREFIX/dosdevices/s:" 2>/dev/null || true
-  fi
-fi
-
-# Fallback: if not found, use mm6-r36s own runtime directory
-if [[ -z "${MM6_WINE:-}" || ! -d "${MM6_WINE:-}" ]]; then
-  export MM6_WINE="$MM6_STATE/wine-8.0-x86"
-  export MM6_BOX="$MM6_STATE/box86"
-  export MM6_PREFIX="$MM6_STATE/wineprefix"
-  if [[ ! -d "$MM6_WINE" && -f "$MM6_PORT/runtime/wine-8.0-x86.tar.xz" ]]; then
-    tar -xf "$MM6_PORT/runtime/wine-8.0-x86.tar.xz" -C "$MM6_STATE"
-  fi
-  if [[ ! -x "$MM6_BOX" && -f "$MM6_PORT/runtime/box86" ]]; then
-    cp -f "$MM6_PORT/runtime/box86" "$MM6_BOX"
-    chmod 755 "$MM6_BOX"
-  fi
-fi
-
-if [[ -z "${MM6_BOX:-}" || ! -x "${MM6_BOX:-}" ]]; then
-  export MM6_BOX="$MM6_STATE/box86"
-  if [[ ! -x "$MM6_BOX" && -f "$MM6_PORT/runtime/box86" ]]; then
-    cp -f "$MM6_PORT/runtime/box86" "$MM6_BOX"
-    chmod 755 "$MM6_BOX"
-  fi
-fi
-[[ -d "${MM6_WINE:-}" && -x "${MM6_BOX:-}" ]] || { mm6_log "runtime_missing wine=${MM6_WINE:-unset} box=${MM6_BOX:-unset}"; exit 1; }
-mm6_log "runtime_selected wine=$MM6_WINE box=$MM6_BOX"
-
-# Prepare run directory
+# ROM-card ext4 state image: no bulky runtime/prefix writes to OS/home.
 export MM6_RUN=$(mktemp -d /tmp/mm6-r36s.XXXXXXXX) || exit 1
-mkdir -p "$MM6_RUN/weston"
-
-# Mount weston squashfs
-"${SUDO[@]}" mount -t squashfs -o loop,ro "$MM6_PORT/runtime/weston_pkg_0.2.squashfs" "$MM6_RUN/weston" || exit 1
-export MM6_WESTON="$MM6_RUN/weston"
-
-export MM6_PARENT_MNT_NS="$(readlink /proc/self/ns/mnt)"
-
+mm6_storage_mounted=0; mm6_weston_mounted=0
 mm6_cleanup() {
-  local rc=$?
+  local rc=$? clean=1
   trap - EXIT INT TERM
-  mm6_log "launcher_exit rc=$rc"
-  "${SUDO[@]}" umount "$MM6_RUN/weston" 2>/dev/null
-  rm -rf "$MM6_RUN" 2>/dev/null
+  if [[ "$mm6_weston_mounted" == 1 ]]; then
+    "${SUDO[@]}" umount "$MM6_RUN/weston" || clean=0
+  fi
+  if [[ "$mm6_storage_mounted" == 1 ]]; then
+    "${SUDO[@]}" umount "$MM6_RUN/state" || clean=0
+  fi
+  if [[ "$clean" == 1 && "$MM6_RUN" == /tmp/mm6-r36s.* ]]; then
+    rm -rf -- "$MM6_RUN"
+  else
+    mm6_log "cleanup_mount_busy retained=$MM6_RUN"
+    rc=1
+  fi
+  mm6_log "launcher_exit rc=$rc cleanup=$clean"
   pm_finish
   exit "$rc"
 }
-trap mm6_cleanup EXIT INT TERM
+trap mm6_cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+source "$MM6_PORT/scripts/storage.sh" || exit 1
+mm6_prepare_storage || exit 1
+mm6_log "runtime_selected wine=$MM6_WINE box=$MM6_BOX"
+mkdir -p "$MM6_RUN/weston" || exit 1
+"${SUDO[@]}" mount -t squashfs -o loop,ro "$MM6_PORT/runtime/weston_pkg_0.2.squashfs" "$MM6_RUN/weston" || exit 1
+mm6_weston_mounted=1
+export MM6_WESTON="$MM6_RUN/weston"
+export MM6_PARENT_MNT_NS="$(readlink /proc/self/ns/mnt)"
 
 "${SUDO[@]}" unshare --mount --propagation private setsid env \
   PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${PATH:-}" \

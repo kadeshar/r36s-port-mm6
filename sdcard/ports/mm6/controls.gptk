@@ -68,7 +68,7 @@ l1_hk = home
 l2_hk = home
 
 # Hotkey secondary actions:
-# Select + B = Escape / Game Options / Dismiss (dedicated shortcut matching Project Diablo 2)
+# Select + B = Escape / Game Options / Dismiss (dedicated MM6 shortcut)
 b_hk = esc
 # Select + A = Escape / Game Options / Dismiss (dual-face-button Escape for instant accessibility)
 a_hk = esc

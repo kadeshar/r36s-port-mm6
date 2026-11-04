@@ -233,6 +233,7 @@ rm -f "$MM6_PREFIX/drive_c/MM6" || exit 1
 ln -sf "$MM6_GAME_STAGE" "$MM6_PREFIX/drive_c/MM6" || exit 1
 
 # Stage compatibility files in volatile work; imported gamedata remains read-only.
+# pd2-present.jsonl is the fixed telemetry filename of the pinned cnc-ddraw renderer build.
 rm -f "$MM6_GAME_STAGE/pd2-present.jsonl" "$MM6_WORK/pd2-present.jsonl" 2>/dev/null || true
 if [[ "${MM6_FPS_MODE:-0}" =~ ^[1-4]$ && -f "$MM6_PORT/compat/present-renderer/ddraw.dll" ]]; then
   echo "[MM6] Enabling performance overlay renderer level=$MM6_FPS_MODE (compat/present-renderer/ddraw.dll)"
@@ -405,9 +406,12 @@ if [[ ! -f "$MM6_PREFIX/.initialized" ]]; then
     ln -sfn / "$MM6_PREFIX/dosdevices/z:" || exit 1
     ln -sf "$MM6_GAME_STAGE" "$MM6_PREFIX/drive_c/MM6" || exit 1
   fi
+  df -Pk "$MM6_PREFIX" "$MM6_STATE" 2>/dev/null || true
   timeout -k 5s 120s "${box_env[@]}" "$MM6_BOX" "$MM6_WINE/bin/wine" wineboot --init || {
-    echo '[MM6] Wine prefix initialization failed'
-    mm6_event 'wine_prefix_init_failed'
+    init_rc=$?
+    echo "[MM6] Wine prefix initialization failed rc=$init_rc prefix=$MM6_PREFIX"
+    df -Pk "$MM6_PREFIX" "$MM6_STATE" 2>/dev/null || true
+    mm6_event "wine_prefix_init_failed rc=$init_rc"
     exit 1
   }
   timeout -k 2s 15s "${box_env[@]}" "$MM6_BOX" "$MM6_WINE/bin/wineserver" -w 2>/dev/null || true

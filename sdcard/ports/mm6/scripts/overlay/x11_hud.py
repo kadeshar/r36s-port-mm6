@@ -364,9 +364,10 @@ class X11HUD:
                                 self.x, self.y, self.width, self.height, 0, 1, self.visual, 8714) + val_bytes
         self._send_req(1, self.depth, create_req)
 
-        # Set WM_NAME and WM_CLASS matching Diablo II / Wine for Weston scanout
-        self.set_property(39, b'Diablo II')
-        self.set_property(67, b'game.exe\0game.exe\0')
+        # Set WM_NAME and WM_CLASS to the dedicated MM6 window identity (matches the
+        # x11-wm-class/x11-wm-name filters in scripts/weston-session.sh; menu_x11.py uses MM6.exe too)
+        self.set_property(39, b'Might and Magic VI')
+        self.set_property(67, b'MM6.exe\0MM6.exe\0')
 
         # Create double-buffered off-screen pixmap
         self._send_req(53, self.depth, struct.pack('<IIHH', self.pixmap, self.window, self.width, self.height))
@@ -549,7 +550,7 @@ class X11HUD:
                 prop_data_units = struct.unpack_from('<I', prop_reply, 4)[0]
                 val_bytes = self._recv_exact(prop_data_units * 4) if prop_data_units > 0 else b''
                 val_lower = val_bytes.lower()
-                if any(k in val_lower for k in (b'game', b'wine', b'diablo', b'explorer')):
+                if any(k in val_lower for k in (b'mm6', b'game', b'wine', b'explorer')):
                     _log(f'Found game window {hex(child)}: {val_bytes!r}. Reparenting HUD.')
                     # 1. Set WM_TRANSIENT_FOR to child
                     transient_payload = struct.pack('<IIIB3xII', self.window, 68, 33, 32, 1, int(child))

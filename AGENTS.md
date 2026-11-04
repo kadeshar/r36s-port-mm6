@@ -97,6 +97,7 @@ The game renderer is GDI. Weston may use the Mali GPU for composition and scalin
 - Put source snapshots, generated build trees, old binaries, scratch output, and experiments under `.temp/`. Keep `.temp/` out of release manifests.
 - Keep one root launcher and one MM6 payload. Do not add alternate launchers or silently retire a working path.
 - Runtime binaries and compatibility DLLs need pinned SHA-256/size records. Do not download or install system packages from a launcher.
+- Bulky writable runtime state lives in MM6's own `mm6/storage/state.ext4` (1536 MiB) on the ROM card, using the same ext4-image principle as PD2. The launcher mounts it at `$MM6_RUN/state`; Wine, Box86 and the prefix must never be extracted/created on OS/home. The private namespace remaps these paths under its `/run` alias. `$MM6_STATE` in home holds only small settings/lock and existing fallback saves. Never share another port's image/prefix. Generated images are not release files.
 
 ## 6. Launcher and namespace rules
 
@@ -136,4 +137,25 @@ Only the user launches and tests MM6 on the R36S. After a payload change, give t
 
 ## 9. Git and console operations
 
-Do not run `git commit`, `push`, `pull`, branch changes, resets, or other Git operations unless the user explicitly asks. Do not deploy to or mutate the console during a migration task unless the user explicitly requests deployment; even then, preserve console gamedata and saves and never launch the game.
+Do not run `git commit`, `push`, `pull`, branch changes, resets, or other Git operations unless the user explicitly asks. Do not deploy to or mutate the console during a migration task unless the user explicitly requests deployment or the scoped fresh-install runtime reset below; even then, preserve console gamedata and saves and never launch the game.
+
+### Fresh installation simulation (R36S console)
+
+An explicit user request for a fresh installation reset authorizes only the scoped runtime reset below, not deployment or a game launch. Use `tools/simulate_fresh_install.py`, hardened on 2026-11-03 to implement the safeguards below. Never restore the legacy helper's wrapper deletion from `gamedata`, count-only checks, or ignored errors.
+
+- Refuse if any MM6 game/runtime session is active or its inactivity cannot be established; do not kill processes to proceed.
+- Before any change, inventory the exact reset targets and all save directories (including `gamedata/Saves`, `gamedata/saves`, and `$MM6_STATE/saves`, normally `$HOME/.local/share/mm6-r36s/saves`). Back up complete save directories and every reset target to a timestamped location outside the reset scope; verify backups with per-file SHA-256 before removal. Store backups as tar archives so Wine symlinks survive exFAT; never directory-copy Wine onto the ROM partition. Archives must be verified without extraction against source path/type/link/hash inventories.
+- Preserve the entire `gamedata` tree and every save directory byte-identical in place, including non-save-extension files. Never delete wrappers/configuration from `gamedata`, even if believed generated.
+- Clear only explicitly identified generated logs, Wine prefix, settings, runtime-verification cache, extracted `wine-8.0-x86` / `box86` copies, and stale session state. Preserve the `session.lock` inode while holding its exclusive lock; releasing that lock on exit is sufficient. Exclude saves and unknown paths. MM6's own `storage/state.ext4` / `state.ext4.new` are generated runtime reset targets; refuse reset while either has an attached loop device. Never unmount, detach, or alter another port's state image. No system changes, permission fixes, deployment, or game/runtime launches.
+- Fail closed on inspection, backup, hashing, or cleanup errors; never ignore failures or claim success from counts. Compare complete pre/post path inventories and per-file SHA-256 for `gamedata` and all save directories, and verify only approved reset targets changed.
+- Once the helper satisfies these requirements, preview first, review its exact scope, then reset (SSH remote execution is the default):
+
+  ```bash
+  python tools/simulate_fresh_install.py --dry-run
+  python tools/simulate_fresh_install.py
+  # Directly on the console instead:
+  python3 tools/simulate_fresh_install.py --local --dry-run
+  python3 tools/simulate_fresh_install.py --local
+  ```
+
+Report backup locations, reset targets, and SHA-256 verification results. Only the user may launch MM6 afterward to test fresh initialization.

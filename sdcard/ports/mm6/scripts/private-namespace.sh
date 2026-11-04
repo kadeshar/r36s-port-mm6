@@ -20,6 +20,10 @@ mm6_namespace_open() {
  mkdir -m1777 "$ALIAS/private-tmp" || { return 2; }
  mount --bind "$ALIAS/private-tmp" /tmp || { return 2; };tmp_mounted=1
  export MM6_RUN="$ALIAS" MM6_WESTON="$ALIAS/weston"
+ # /tmp is now private; use the recursive bind alias for the state submount.
+ if [[ "${MM6_PREFIX:-}" == "$ORIGINAL_RUN/state/wineprefix" ]]; then
+  export MM6_PREFIX="$ALIAS/state/wineprefix" MM6_WINE="$ALIAS/state/wine-8.0-x86" MM6_BOX="$ALIAS/state/box86"
+ fi
  R=$ALIAS;W="$MM6_WESTON"
 }
 

@@ -54,6 +54,7 @@
     "mm6/scripts/run-game.sh",
     "mm6/scripts/safe_log.py",
     "mm6/scripts/start_menu.py",
+    "mm6/scripts/storage.sh",
     "mm6/scripts/verify_manifest.py",
     "mm6/scripts/weston-session.sh",
     "mm6/scripts/x11_auth.py",

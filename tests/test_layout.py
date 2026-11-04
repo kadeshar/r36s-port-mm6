@@ -84,6 +84,7 @@ class MM6LayoutTests(unittest.TestCase):
         tracker = (PAYLOAD / "scripts" / "overlay" / "fps_tracker.py").read_text(encoding="utf-8")
         overlay = (PAYLOAD / "scripts" / "overlay" / "performance_overlay.py").read_text(encoding="utf-8")
         hud = (PAYLOAD / "scripts" / "overlay" / "x11_hud.py").read_text(encoding="utf-8")
+        start_menu = (PAYLOAD / "scripts" / "start_menu.py").read_text(encoding="utf-8")
         self.assertIn("get_controls", launcher)
         self.assertIn("PORT_32BIT=Y", launcher)
         self.assertIn("unshare --mount --propagation private", launcher)
@@ -114,6 +115,10 @@ class MM6LayoutTests(unittest.TestCase):
         self.assertNotIn("killall", launcher + run_game + weston)
         self.assertNotIn("C:\\Games\\Might and Magic 6", launcher + run_game + weston)
         self.assertNotIn("projectdiablo2", launcher + run_game + weston)
+        self.assertNotIn("Diablo II", hud)
+        self.assertNotIn("b'diablo'", hud)
+        self.assertNotIn("PD2_SWAP_AB", start_menu)
+        self.assertIn("MM6.exe\\0MM6.exe\\0", hud)
 
 
 if __name__ == "__main__":
