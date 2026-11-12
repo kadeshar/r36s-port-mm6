@@ -1,6 +1,11 @@
 """Static/synthetic storage regression checks; never launches the port."""
+import os
 from pathlib import Path
+import shutil
+import subprocess
+import tempfile
 import unittest
+import uuid
 
 ROOT = Path(__file__).resolve().parents[1]
 PORTS = ROOT / 'sdcard/ports'
@@ -35,3 +40,77 @@ class StorageTests(unittest.TestCase):
         game = (PORTS / 'mm6/scripts/run-game.sh').read_text(encoding='utf-8')
         self.assertIn('wine_prefix_init_failed rc=$init_rc', game)
         self.assertIn('df -Pk "$MM6_PREFIX" "$MM6_STATE"', game)
+
+    def test_launcher_checks_game_files_before_storage(self):
+        launcher = (PORTS / 'Might and Magic VI.sh').read_text(encoding='utf-8')
+        self.assertIn('has_game=0', launcher)
+        self.assertIn('missing_game_files', launcher)
+        self.assertIn('Returning to menu in 7 seconds...', launcher)
+        idx_check = launcher.index('missing_game_files')
+        idx_storage = launcher.index('mm6_prepare_storage')
+        self.assertLess(idx_check, idx_storage)
+
+    def test_launcher_detects_missing_game_files(self):
+        bash = shutil.which('bash')
+        if not bash:
+            self.skipTest('bash not found in PATH')
+        temp = os.path.join(tempfile.gettempdir(), 'mm6-sh-' + uuid.uuid4().hex)
+        os.makedirs(temp)
+        self.addCleanup(shutil.rmtree, temp, ignore_errors=True)
+        ports_dir = Path(temp) / 'ports'
+        ports_dir.mkdir()
+        sh_script = ports_dir / 'Might and Magic VI.sh'
+        shutil.copy2(PORTS / 'Might and Magic VI.sh', sh_script)
+        mm6_dir = ports_dir / 'mm6'
+        mm6_dir.mkdir()
+        (mm6_dir / 'gamedata').mkdir()
+        (mm6_dir / 'scripts').mkdir()
+        (mm6_dir / 'scripts/verify_manifest.py').write_text('import sys; sys.exit(0)\n', encoding='utf-8')
+        (mm6_dir / 'runtime-manifest.json').write_text('{}', encoding='utf-8')
+
+        ctrl = ports_dir / 'PortMaster'
+        ctrl.mkdir()
+        (ctrl / 'control.txt').write_bytes(b'get_controls() { :; }\n')
+
+        res = subprocess.run([bash, 'Might and Magic VI.sh'],
+                             cwd=str(ports_dir),
+                             env=dict(os.environ, WSLENV='MM6_TESTING/u', MM6_TESTING='1', XDG_DATA_HOME=str(temp)),
+                             capture_output=True, text=True, errors='replace', timeout=10)
+        self.assertEqual(res.returncode, 1)
+        log_file = mm6_dir / 'logs/launcher.log'
+        self.assertTrue(log_file.exists())
+        self.assertIn('missing_game_files', log_file.read_text(encoding='utf-8'))
+
+    def test_launcher_proceeds_when_game_files_present(self):
+        bash = shutil.which('bash')
+        if not bash:
+            self.skipTest('bash not found in PATH')
+        temp = os.path.join(tempfile.gettempdir(), 'mm6-sh-' + uuid.uuid4().hex)
+        os.makedirs(temp)
+        self.addCleanup(shutil.rmtree, temp, ignore_errors=True)
+        ports_dir = Path(temp) / 'ports'
+        ports_dir.mkdir()
+        sh_script = ports_dir / 'Might and Magic VI.sh'
+        shutil.copy2(PORTS / 'Might and Magic VI.sh', sh_script)
+        mm6_dir = ports_dir / 'mm6'
+        mm6_dir.mkdir()
+        (mm6_dir / 'gamedata').mkdir()
+        (mm6_dir / 'gamedata/MM6.exe').write_bytes(b'exe')
+        (mm6_dir / 'scripts').mkdir()
+        (mm6_dir / 'scripts/verify_manifest.py').write_text('import sys; sys.exit(0)\n', encoding='utf-8')
+        (mm6_dir / 'runtime-manifest.json').write_text('{}', encoding='utf-8')
+        (mm6_dir / 'scripts/storage.sh').write_bytes(b'mm6_prepare_storage() { echo "STORAGE_PREPARE_REACHED"; exit 0; }\n')
+
+        ctrl = ports_dir / 'PortMaster'
+        ctrl.mkdir()
+        (ctrl / 'control.txt').write_bytes(b'get_controls() { :; }\n')
+
+        res = subprocess.run([bash, 'Might and Magic VI.sh'],
+                             cwd=str(ports_dir),
+                             env=dict(os.environ, WSLENV='MM6_TESTING/u', MM6_TESTING='1', XDG_DATA_HOME=str(temp)),
+                             capture_output=True, text=True, errors='replace', timeout=10)
+        self.assertEqual(res.returncode, 0)
+        self.assertIn("STORAGE_PREPARE_REACHED", res.stdout)
+        log_file = mm6_dir / 'logs/launcher.log'
+        if log_file.exists():
+            self.assertNotIn('missing_game_files', log_file.read_text(encoding='utf-8'))

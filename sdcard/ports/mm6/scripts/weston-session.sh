@@ -68,7 +68,7 @@ mm6_namespace_open || exit 2
 # Imported game data stays read-only inside this namespace. Runtime-generated
 # compatibility files live in volatile work, never in gamedata.
 [[ -d "$MM6_PORT/gamedata" && ! -L "$MM6_PORT/gamedata" ]] || exit 2
-[[ -f "$MM6_PORT/gamedata/MM6.exe" ]] || { echo '[MM6] MM6.exe missing from gamedata'; exit 2; }
+[[ -f "$MM6_PORT/gamedata/MM6.exe" || -f "$MM6_PORT/gamedata/mm6.exe" ]] || { echo '[MM6] MM6.exe missing from gamedata'; exit 2; }
 mkdir -m755 "$R/gamedata"
 mount --bind "$MM6_PORT/gamedata" "$R/gamedata" || exit 2
 mm6_game_mounted=1

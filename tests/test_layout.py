@@ -31,10 +31,21 @@ class MM6LayoutTests(unittest.TestCase):
         self.assertEqual(metadata["items"], ["Might and Magic VI.sh", "mm6/"])
         self.assertEqual(metadata["attr"]["arch"], ["aarch64"])
         self.assertIn("gamedata", metadata["attr"]["inst"])
-        ET.parse(PAYLOAD / "gameinfo.xml")
-        gameinfo = (PAYLOAD / "gameinfo.xml").read_text(encoding="utf-8")
-        self.assertIn("../Might and Magic VI.sh", gameinfo)
-        self.assertIn("./screenshot.jpg", gameinfo)
+        game = ET.parse(PAYLOAD / "gameinfo.xml").getroot().find("game")
+        self.assertEqual(game.findtext("path"), "../Might and Magic VI.sh")
+        self.assertEqual(game.findtext("image"), "./cover.png")
+        self.assertEqual(game.findtext("thumbnail"), "./cover.png")
+        self.assertEqual(metadata["attr"]["image"]["covers"], ["cover.png"])
+        self.assertEqual(metadata["attr"]["image"]["screenshot"], "screenshot.jpg")
+
+    def test_cover_is_reference_sized_png_banner(self):
+        cover = (PAYLOAD / "cover.png").read_bytes()
+        self.assertEqual(cover[:8], b"\x89PNG\r\n\x1a\n")
+        self.assertEqual(int.from_bytes(cover[8:12], "big"), 13)
+        self.assertEqual(cover[12:16], b"IHDR")
+        self.assertEqual(int.from_bytes(cover[16:20], "big"), 1795)
+        self.assertEqual(int.from_bytes(cover[20:24], "big"), 589)
+        self.assertEqual(cover[24:26], b"\x08\x02")  # 8-bit RGB, no alpha
 
     def test_runtime_manifest(self):
         manifest = json.loads((PAYLOAD / "runtime-manifest.json").read_text(encoding="utf-8"))

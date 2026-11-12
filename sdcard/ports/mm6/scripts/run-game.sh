@@ -86,6 +86,11 @@ if [[ -d "$MM6_GAME_STAGE/Anims" && ! -e "$MM6_GAME_STAGE/anims" ]]; then
 elif [[ -d "$MM6_GAME_STAGE/anims" && ! -e "$MM6_GAME_STAGE/Anims" ]]; then
   ln -s anims "$MM6_GAME_STAGE/Anims" 2>/dev/null || true
 fi
+if [[ -f "$MM6_GAME_STAGE/mm6.exe" && ! -e "$MM6_GAME_STAGE/MM6.exe" ]]; then
+  ln -s mm6.exe "$MM6_GAME_STAGE/MM6.exe" 2>/dev/null || true
+elif [[ -f "$MM6_GAME_STAGE/MM6.exe" && ! -e "$MM6_GAME_STAGE/mm6.exe" ]]; then
+  ln -s MM6.exe "$MM6_GAME_STAGE/mm6.exe" 2>/dev/null || true
+fi
 
 MM6_EVENT_LOG="$MM6_PORT/logs/events.log"
 mkdir -p "$MM6_PORT/logs"

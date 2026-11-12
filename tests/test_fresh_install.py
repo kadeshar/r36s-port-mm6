@@ -94,3 +94,14 @@ class FreshInstallTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'MM6.exe missing'):
             self.ns['reset'](self.port, self.state, False)
         self.assertEqual(before, self.ns['snapshot'](self.root))
+
+    def test_delete_game_files_isolates_game_and_preserves_saves(self):
+        self.ns['reset'](self.port, self.state, False, delete_game_files=True)
+        # Verify MM6.exe was removed
+        self.assertFalse((self.port / 'gamedata/MM6.exe').exists())
+        # Verify saves inside gamedata and state are preserved
+        self.assertTrue((self.port / 'gamedata/Saves/notes.txt').exists())
+        self.assertTrue((self.state / 'saves/test.mm6').exists())
+        # Verify backup contains isolated-gamedata
+        backup = next(self.port.parent.glob('mm6-fresh-install-backup-*'))
+        self.assertTrue((backup / 'isolated-gamedata').exists())

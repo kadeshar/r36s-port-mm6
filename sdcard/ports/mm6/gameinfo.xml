@@ -4,7 +4,8 @@
     <path>../Might and Magic VI.sh</path>
     <name>Might and Magic VI</name>
     <desc>Might and Magic VI: The Mandate of Heaven is a classic role-playing game where four adventurers journey across the land of Enroth to stop an apocalyptic demonic invasion and restore the rightful rule of the Ironfist dynasty.</desc>
-    <image>./screenshot.jpg</image>
+    <image>./cover.png</image>
+    <thumbnail>./cover.png</thumbnail>
     <rating>0.88</rating>
     <releasedate>19980430T000000</releasedate>
     <developer>New World Computing</developer>

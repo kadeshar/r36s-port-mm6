@@ -1,5 +1,106 @@
 # MM6 port — session memory (newest first)
 
+## 2026-11-11 — Fixed overlapping title after banner deployment
+
+- **User result/request:** two overlapping logos after deploying the new cover. Cause: banner contains the title, but the existing EmulationStation marquee still overlays a second title. Reference Gothic II/Rebellion entries have no marquee. Do not preserve a visible separate marquee when deploying a titled banner to this theme.
+- **Console fix:** replaced only `/roms2/ports/images/Might and Magic VI-marquee.png` with a valid fully transparent 400 x 110 RGBA PNG, suppressing the extra logo without editing the live gamelist. Banner and gamelist pre/post SHA-256 verified unchanged. Original marquee backed up and hash-verified before atomic replacement at `/roms2/ports/mm6-marquee-backup-20261111_185550_694293/`; includes gamelist snapshot and hash inventory. Original SHA-256 `1ffdb67a6acd811319f19c84385f5aa4fd6860ac82e3d3fe596055220d42f822`; transparent replacement `1aa3cc88a3dd64adecc01cbb7e80a215e7514e3c76846e772db1e469eacd74fc`.
+- **Validation/safety:** exact target path and active MM6 media references checked; existing marquee PNG dimensions checked; replacement PNG generated using standard PNG chunks/CRC and zlib; deployed hash verified. No runtime, gamedata, saves, original game files, other ports, Git operations, game launch or frontend restart. Prior Qwen delegation failed twice; small corrective operation completed directly rather than retrying that known failure.
+- **User-only pending:** select another game and return; if the old marquee stays cached, restart EmulationStation normally and confirm only the banner title remains.
+
+## 2026-11-11 — DEPLOYED wide MM6 banner (user-authorized)
+
+- **Request:** deploy the new cover on console.
+- **Preflight:** read current MM6 gamelist entry and verified exact existing image/thumbnail paths. To avoid changing a live EmulationStation gamelist, deployed the banner to those already-selected artwork files rather than changing XML paths. No frontend restart or game launch.
+- **Backup:** `/roms2/ports/mm6-cover-backup-20261111_185028_311603`; all four original target files copied and SHA-256 verified before replacement. Includes original gameplay artwork, thumbnail, cover, gameinfo.xml, gamelist snapshot and `inventory.json` mapping backup paths/hashes.
+- **Deployed/verified:** `/roms2/ports/mm6/cover.png`, `/roms2/ports/images/Might and Magic VI-image.png`, `/roms2/ports/images/Might and Magic VI-thumb.png` all SHA-256 `b50ba8f50d567427d32787d56652f0253eb058b9c7265453f88530137c25fa89`; `/roms2/ports/mm6/gameinfo.xml` SHA-256 `167792395e1433f0793b177127a8977f4b964f0876f551c8e4534f8dd5a7620e`. Uploaded staged copies validated before atomic replacement, retaining original file permissions. `/roms2/ports/gamelist.xml` pre/post SHA-256 identical; marquee and play history unchanged.
+- **Safety:** exact four artwork/metadata targets only. No gamedata, saves, runtime, system files, original Windows game files, other ports or Git operations touched. Local gameplay screenshot retained; prior console gameplay image preserved in backup.
+- **User-only pending:** select another game then return to MM6 to refresh the displayed artwork. If cached, restart EmulationStation normally yourself. Confirm banner scaling/readability; agent did not launch the game or change frontend processes.
+
+## 2026-11-11 — Wide MM6 cover matching Gothic II and Star Wars Rebellion
+
+- **Request:** improve the console cover; verify the user-approved Gothic II and Star Wars Rebellion examples.
+- **Read-only console findings:** both reference banners are 1795 x 589 with prominent titles, used for both EmulationStation image and thumbnail. Gothic II selects `images/Gothic-II-R36S-image.png`; Rebellion selects `rebellion/cover.png`. MM6 instead selects `images/Might and Magic VI-image.png` (640 x 480 gameplay screenshot), with a separate marquee/thumbnail. Packaged MM6 cover was a 256 x 256 circular icon. Do not repeat the initial box-cover assumption: these are wide banners.
+- **Local changes:** replaced `sdcard/ports/mm6/cover.png` with an RGB PNG banner combining GOG's classic MM6 dragon background and MM6's existing console title logo. Cover SHA-256 `b50ba8f50d567427d32787d56652f0253eb058b9c7265453f88530137c25fa89`. `docs/artwork.md` records provenance, composition and manual install instructions. Gameplay screenshot and PortMaster screenshot/cover selection preserved. Runtime and logging unchanged (artwork-only task).
+- **Metadata/tests:** `sdcard/ports/mm6/gameinfo.xml` now selects `./cover.png` for image and thumbnail. `tests/test_layout.py` asserts those XML paths, preserved PortMaster screenshot/cover selection and PNG IHDR dimensions/RGB encoding.
+- **Validation:** Pillow PNG integrity, RGB mode, exact 1795 x 589 size, cover SHA-256 and PortMaster image metadata verified. `python -B -m unittest discover -s tests -p test_layout.py`: 7 tests PASS, including XML/JSON metadata, exact release allowlist and runtime artifact size/SHA-256 checks. No runtime scripts changed; full gameplay-related suite not rerun for this artwork-only task.
+- **Deployment status:** none. SSH only read metadata/downloaded artwork; no remote files changed. Existing EmulationStation gamelist must separately select `./mm6/cover.png` for MM6 image/thumbnail; copying packaged gameinfo.xml alone will not replace the current screenshot. Do not edit the live gamelist while EmulationStation may overwrite it on exit. Explicit deployment authorization still required.
+- **Safety/user-only pending:** original game directory untouched/not accessed; no gamedata/save changes, game launches or Git operations. User should inspect banner scaling/title readability after manual installation or an explicitly authorized deploy; no gameplay launch is needed for cover verification.
+- **Host/tool issues:** initial workspace `.temp` creation denied. Authorized unconfined permission diagnostic returned NOT_THIS_CLASS, no permission changes or rollback needed; user switched to full access and downloads/build then succeeded. Recovery report is outside repository under `C:\src\r36s-port-mm6-cover-permission-recovery`. Web search failed HTTP 402; direct public GOG page/artwork retrieval worked. Both requested Qwen3.8-27B subagent attempts failed before reporting or editing; parent disclosed the second failure and completed the small metadata/test changes directly. No substitute model was claimed. Scratch references/build script remain under `.temp/cover-reference`, not release payload. Public GOG art is not an open-source grant: confirm redistribution rights before public release.
+
+## 2026-11-10 — RESTORED game assets on console (user-authorized)
+
+- **Request:** Restore game files on console (`192.168.50.136`).
+- **Procedure:**
+  - Created `tools/restore_fresh_install.py` supporting dry-run, automatic newest backup discovery (`/roms2/ports/mm6-fresh-install-backup-20261110_225845_710764`), `reset-map.json` extraction, save preservation checks, and SHA-256 pre/post inventory validation.
+  - Executed dry run: verified 30 restore targets.
+  - Executed restoration: all 30 game asset items (`MM6.exe`, `data/`, `Sounds/`, `Anims/`, DLLs, manuals, etc.) restored into `/roms2/ports/mm6/gamedata/`.
+- **Validation:**
+  - All 63 `gamedata` entries verified against original `protected-sha256.json` snapshot with 100% identical SHA-256 digests (`MM6.exe` = `b804fda0...`).
+  - Active saves in `gamedata/Saves/` (`autosave.mm6`, `save000.mm6`, `save001.mm6`) and `gamedata/Saves.bak-1823/` verified 100% bit-identical and untouched.
+  - No game was launched; no git operations performed.
+- **User-only pending:**
+  - Launch Might and Magic VI from EmulationStation to verify normal initialization and gameplay with restored assets.
+
+## 2026-11-10 — DEPLOYED updated launcher and preflight check scripts to console (user-authorized)
+
+- **Request:** Deploy updated launcher to console (`192.168.50.136`).
+- **Pre-deployment checks:**
+  - Ran unit and synthetic test suite: 88/88 passed (`python -m unittest discover -s tests`).
+  - Verified local shell syntax (`bash -n`) and LF line endings on all 3 modified shell scripts.
+  - Verified console state: IDLE (no MM6, Weston, Wine, or Box86 processes running).
+- **Files deployed (via PuTTY pscp to `/roms2/ports/`):**
+  - `Might and Magic VI.sh` (SHA-256: `9cdfa1ab2a500648d7b4d58b65384ab6e5b65ad98961cbcb897c5d81e1080cfd`)
+  - `mm6/scripts/weston-session.sh` (SHA-256: `f6f65c8227df6a0e960eff355f7fdd776de63b6dfeaa0cabd70fe6a11fc2d9be`)
+  - `mm6/scripts/run-game.sh` (SHA-256: `f931676bfa5f95c222e903e6aca0ac70cbe3f1866097ad80c477c6bca7afd40e`)
+- **Remote validation & verification:**
+  - Remote SHA-256 checksums identical to local files.
+  - `bash -n` syntax check passed cleanly on console.
+  - File permissions set to executable (`0755`).
+  - `gamedata/` and saves (`Saves/` [3 files] and `Saves.bak-1823/` [2 files]) remain 100% untouched with verified intact state.
+  - No game was launched, no Git operations performed, original `C:\Games\Might and Magic 6` untouched.
+- **User-only pending:**
+  - Launch "Might and Magic VI" from EmulationStation on the R36S console. Since game assets are currently isolated, verify the on-screen terminal banner appears displaying the missing game assets notice for 7 seconds before returning cleanly to EmulationStation.
+  - After user verifies the banner, restore game assets from `/roms2/ports/mm6-fresh-install-backup-20261110_225845_710764/isolated-gamedata/` to test regular gameplay.
+
+## 2026-11-10 — Controllers support verification and preflight game asset detection check
+
+- **Request:**
+  - Check that all controllers support added in Project Diablo 2 is also in this port.
+  - Check that game files check added in Project Diablo 2 is also in this port.
+- **Audit findings:**
+  - **Controllers Support:** ALL controller capabilities added to Project Diablo 2 are present and verified in MM6.
+    - `PORTMASTER_PAD_IDS` (8 hardware ID pairs: R36S, RG353V/P/M, Odroid Go Advance/RK2020, RG552, RG351 series, Gameforce Chi, GKD Pixel, Xbox 360).
+    - `PORTMASTER_PAD_NAMES` (17 name substrings matching handheld controllers).
+    - `PORTMASTER_BY_PATH` (6 canonical PortMaster device symlinks).
+    - Multi-device discovery (`choose_pad`, `physical_devices`, `bitmap`, `bits_set`).
+    - Start menu pad reader (`start_menu.py`) supporting EV_KEY, EV_ABS (`ABS_HAT0X`/`ABS_HAT0Y`, `ABS_X`/`ABS_Y`), standard gamepad face buttons, swap A/B (`MM6_SWAP_AB`), D-pad arrows, and hotkey combinations.
+    - On-screen keyboard (`osk.py`) with full analog/dpad/hat navigation, Select+X/FN+X trigger, and FN+Select/Select+Start game exit hotkey (`is_game_kill_hotkey`).
+    - Overlay hotkey listener (`hotkey_listener.py`) supporting non-blocking multi-device EV_KEY/EV_ABS tracking with FN+R1 and FN+R2 combinations.
+    - In-game controls: Handled via PortMaster `gptokeyb` with `controls.gptk` (1:1 mapping with PortMaster OpenEnroth scheme).
+  - **Game Files Check:** Was previously missing from MM6 main launcher (`Might and Magic VI.sh`).
+    - In PD2 (`Project Diablo 2.sh` lines 30-81) and MM8 (`Might and Magic VIII.sh` lines 66-107), an early preflight check scans `gamedata/` immediately after `get_controls` and before allocating state storage or starting Weston. If missing, it writes an error log, clears the LCD console screen (`\033c`), prints a formatted diagnostic banner with instructions and required files, pauses 7 seconds, calls `pm_finish`, and exits with code 1.
+    - Previously, MM6 only checked `MM6.exe` inside `weston-session.sh` after formatting/mounting the 1.5GB `state.ext4` image and launching Weston, causing an instant silent exit/black screen back to EmulationStation without an on-screen warning.
+- **Implementation & Files changed:**
+  - `sdcard/ports/Might and Magic VI.sh`: Added early preflight check for `MM6.exe` / `mm6.exe` in `gamedata/` (and case-insensitive `find`) right after PortMaster manifest verification and before storage/Weston setup. Formats and prints on-screen ANSI banner to `$target_tty`, pauses 7 seconds (skippable via `MM6_TESTING=1` in synthetic tests), invokes `pm_finish`, and exits 1. Added `$BASE/PortMaster/` discovery fallback.
+  - `sdcard/ports/mm6/scripts/weston-session.sh`: Case-tolerant check for `MM6.exe` or `mm6.exe`.
+  - `sdcard/ports/mm6/scripts/run-game.sh`: Added volatile symlink fallback between `mm6.exe` and `MM6.exe` in staging directory.
+  - `tools/simulate_fresh_install.py`: Added `--delete-game-files` argument (mirroring PD2) to isolate game files into backup and test the missing-game-files preflight warning safely; updated default host to `192.168.50.136`.
+  - `tests/test_storage.py`: Added `test_launcher_checks_game_files_before_storage`, `test_launcher_detects_missing_game_files`, and `test_launcher_proceeds_when_game_files_present`.
+  - `tests/test_fresh_install.py`: Added `test_delete_game_files_isolates_game_and_preserves_saves`.
+- **Validation performed:**
+  - Static unit/synthetic test suite: `python -m unittest discover -s tests`: Ran all 88 tests, 100% PASS (1 skipped).
+  - `test_storage.py`: 6/6 PASS in 0.5s.
+  - `test_fresh_install.py`: 7/7 PASS in 0.4s.
+  - `test_layout.py`: 6/6 PASS; release allowlist and repository structure clean.
+  - `git status`: only requested files modified, no extraneous or temporary files in payload.
+- **Console access/deployment status:**
+  - Console test network probed: port 22 unreachable (console is currently off/standby).
+  - No deployment performed (not requested).
+  - No git operations (commit/push/pull) performed.
+  - Original game files in `C:\Games\Might and Magic 6` untouched.
+- **User-only pending:**
+  - When console is available and deployed, user can test launching without game files (or after `tools/simulate_fresh_install.py --delete-game-files`) to verify that the clear diagnostic banner displays on the R36S LCD for 7 seconds before returning cleanly to EmulationStation.
+
 ## 2026-11-04 — Fresh-install simulation after dedicated-naming deploy
 
 - **Request:** simulate fresh installation (user-authorized scoped reset; no deployment, no game launch).

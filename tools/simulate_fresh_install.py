@@ -126,14 +126,14 @@ def assert_idle():
             raise RuntimeError('Active MM6 session detected (pid %s); exit it first' % entry.name)
 
 
-def reset(port, state, dry_run):
+def reset(port, state, dry_run, delete_game_files=False):
     port, state = Path(port), Path(state)
     if port.is_symlink() or state.is_symlink():
         raise RuntimeError('Refusing symlink port/state roots')
     port, state = port.resolve(), state.resolve()
     if not (port / 'gamedata').is_dir():
         raise RuntimeError('Missing gamedata directory')
-    if not any(p.is_file() and p.name.lower() == 'mm6.exe'
+    if not delete_game_files and not any(p.is_file() and p.name.lower() == 'mm6.exe'
                for p in (port / 'gamedata').iterdir()):
         raise RuntimeError('MM6.exe missing; reset not performed')
     protected = {
@@ -141,6 +141,9 @@ def reset(port, state, dry_run):
         'port_upper': port / 'Saves', 'port_lower': port / 'saves',
         'state_upper': state / 'Saves', 'state_lower': state / 'saves',
     }
+    for candidate in (port / 'gamedata').iterdir():
+        if candidate.is_dir() and candidate.name.lower().startswith('save'):
+            protected['gamedata_' + candidate.name] = candidate
     before = {name: snapshot(path) for name, path in protected.items()}
     targets = []
     for name in ('wineprefix', 'menu.conf', '.initialized', '.registry_verified',
@@ -160,6 +163,14 @@ def reset(port, state, dry_run):
             if attached.stdout.strip():
                 raise RuntimeError('State image still attached; refuse reset: %s' % image)
             targets.append(image)
+
+    isolated_game_entries = []
+    if delete_game_files:
+        for entry in (port / 'gamedata').iterdir():
+            if entry.name.lower().startswith('save') or entry.name.lower() == 'place_game_files_here.txt':
+                continue
+            isolated_game_entries.append(entry)
+
     targets = sorted(set(targets))
     for path in targets:
         # Validate every exact resolved target before moving it. Never follow links.
@@ -177,8 +188,12 @@ def reset(port, state, dry_run):
         if os.path.ismount(path):
             raise RuntimeError('Mounted reset target: %s' % path)
         log(('WOULD RESET ' if dry_run else 'PLAN RESET ') + str(path))
+    if delete_game_files:
+        for entry in isolated_game_entries:
+            log(('WOULD ISOLATE ' if dry_run else 'PLAN ISOLATE ') + str(entry))
     if dry_run:
-        log('DRY-RUN complete; no files changed (%d reset targets)' % len(targets))
+        log('DRY-RUN complete; no files changed (%d reset targets%s)' % (
+            len(targets), ', %d isolated game targets' % len(isolated_game_entries) if delete_game_files else ''))
         return
     timestamp = datetime.datetime.now().strftime('%Y%m%d_%H%M%S_%f')
     backup = port.parent / ('mm6-fresh-install-backup-' + timestamp)
@@ -198,6 +213,10 @@ def reset(port, state, dry_run):
     # Prepare a complete rollback map before the first move.
     for index, source in enumerate(targets):
         moves.append({'source': str(source), 'backup': str(backup / 'runtime' / (str(index) + '.tar'))})
+    if delete_game_files and isolated_game_entries:
+        (backup / 'isolated-gamedata').mkdir(parents=True, exist_ok=True)
+        for index, source in enumerate(isolated_game_entries):
+            moves.append({'source': str(source), 'backup': str(backup / 'isolated-gamedata' / (str(index) + '.tar'))})
     (backup / 'reset-map.json').write_text(json.dumps(moves, indent=2))
     (backup / 'runtime').mkdir()
     for item in moves:
@@ -215,15 +234,26 @@ def reset(port, state, dry_run):
         if source.exists() or source.is_symlink():
             raise RuntimeError('Reset target still exists: %s' % source)
     after = {name: snapshot(path) for name, path in protected.items()}
-    if before != after:
-        raise RuntimeError('Protected data changed; retain backup and investigate')
-    log('PASS: complete gamedata and save directory SHA256 inventories unchanged')
+    if not delete_game_files:
+        if before != after:
+            raise RuntimeError('Protected data changed; retain backup and investigate')
+        log('PASS: complete gamedata and save directory SHA256 inventories unchanged')
+    else:
+        for name in protected:
+            if name == 'gamedata':
+                continue
+            if before[name] != after[name]:
+                raise RuntimeError('Save data changed in %s during game file isolation!' % name)
+        if any(p.is_file() and p.name.lower() == 'mm6.exe' for p in (port / 'gamedata').iterdir()):
+            raise RuntimeError('MM6.exe still present in gamedata after isolation')
+        log('PASS: game files isolated; save directory SHA256 inventories unchanged')
     log('PASS: generated state reset; session.lock inode preserved (lock releases on exit)')
     log('User must launch Might and Magic VI from EmulationStation; no game was launched')
 
 
 def main():
     dry_run = '--dry-run' in sys.argv
+    delete_game_files = '--delete-game-files' in sys.argv
     assert_idle()
     ports = [Path('/roms2/ports/mm6'), Path('/roms/ports/mm6')]
     port = next((p for p in ports if p.is_dir()), None)
@@ -238,15 +268,15 @@ def main():
         with lock.open('rb') as stream:
             fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
             assert_idle()
-            reset(port, state, dry_run)
+            reset(port, state, dry_run, delete_game_files)
     elif dry_run:
-        reset(port, state, dry_run)
+        reset(port, state, dry_run, delete_game_files)
     else:
         state.mkdir(parents=True, exist_ok=True)
         with lock.open('a+b') as stream:
             fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
             assert_idle()
-            reset(port, state, dry_run)
+            reset(port, state, dry_run, delete_game_files)
 
 
 if __name__ == '__main__':
@@ -260,22 +290,28 @@ if __name__ == '__main__':
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--host', default='192.168.50.135')
+    parser.add_argument('--host', default='192.168.50.136')
     parser.add_argument('--user', default='ark')
     parser.add_argument('--host-key', default='SHA256:9UNDGASqoxG+1+QvXCKYXwRBzqC8frOyZz38OU3rhKA',
                         help='Trusted console SSH fingerprint for PuTTY; override if the host key changes')
     parser.add_argument('--password', help='Prefer MM6_SSH_PASSWORD or interactive prompt')
     parser.add_argument('--local', action='store_true')
     parser.add_argument('--dry-run', action='store_true')
+    parser.add_argument('--delete-game-files', action='store_true',
+                        help='Isolate game files into backup to test missing-game-files preflight warning')
     args = parser.parse_args()
-    flags = ['--dry-run'] if args.dry_run else []
+    flags = []
+    if args.dry_run:
+        flags.append('--dry-run')
+    if args.delete_game_files:
+        flags.append('--delete-game-files')
     if args.local:
         exec(compile(REMOTE_SCRIPT, '<fresh-install>', 'exec'), {'__name__': '__main__'})
         return 0
     if shutil.which('plink'):
         password = args.password or os.environ.get('MM6_SSH_PASSWORD') or getpass.getpass('SSH password: ')
         command = ['plink', '-batch', '-hostkey', args.host_key, '-pw', password,
-                   args.user + '@' + args.host]
+                    args.user + '@' + args.host]
     elif shutil.which('ssh'):
         command = ['ssh', '-o', 'StrictHostKeyChecking=no', args.user + '@' + args.host]
     else:
