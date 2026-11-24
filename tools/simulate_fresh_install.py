@@ -28,6 +28,34 @@ def log(message):
     print('[FRESH-INSTALL] ' + message, flush=True)
 
 
+def is_image_attached(image):
+    resolved = str(Path(image).resolve())
+    try:
+        import glob
+        for bf in glob.glob('/sys/block/loop*/loop/backing_file'):
+            try:
+                with open(bf, 'r') as f:
+                    content = f.read().strip()
+                if content and str(Path(content).resolve()) == resolved:
+                    return True
+            except (OSError, IOError):
+                continue
+    except Exception:
+        pass
+    losetup_bin = shutil.which('losetup') or (Path('/sbin/losetup') if Path('/sbin/losetup').exists() else None)
+    if losetup_bin:
+        try:
+            cmd = [str(losetup_bin), '-j', resolved]
+            if hasattr(os, 'geteuid') and os.geteuid() != 0 and shutil.which('sudo'):
+                cmd = ['sudo', '-n'] + cmd
+            res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
+            if res.returncode == 0 and res.stdout.strip():
+                return True
+        except Exception:
+            pass
+    return False
+
+
 def is_relative_to(path, root):
     # Older console Python predates Path.is_relative_to (3.9); same containment rule.
     try:
@@ -151,6 +179,10 @@ def reset(port, state, dry_run, delete_game_files=False):
         candidate = state / name
         if candidate.exists() or candidate.is_symlink():
             targets.append(candidate)
+    for name in ('settings.json', 'controller.json', 'custom_pad.json'):
+        candidate = port / 'config' / name
+        if candidate.exists() or candidate.is_symlink():
+            targets.append(candidate)
     for pattern in ('*.log', '*.log.old', '*.stamp', 'log.txt', 'log.txt.old',
                     'logs/*.log', 'logs/*.log.old', 'logs/*.stamp', 'freeze-dumps'):
         targets.extend(port.glob(pattern))
@@ -158,9 +190,7 @@ def reset(port, state, dry_run, delete_game_files=False):
     for image_name in ('state.ext4', 'state.ext4.new'):
         image = port / 'storage' / image_name
         if image.exists():
-            attached = subprocess.run(['sudo', '-n', '/sbin/losetup', '-j', str(image)],
-                                      check=True, stdout=subprocess.PIPE, text=True)
-            if attached.stdout.strip():
+            if is_image_attached(image):
                 raise RuntimeError('State image still attached; refuse reset: %s' % image)
             targets.append(image)
 

@@ -27,11 +27,22 @@ mm6_namespace_open() {
  R=$ALIAS;W="$MM6_WESTON"
 }
 
+is_mountpoint() {
+ if command -v mountpoint >/dev/null 2>&1; then
+  mountpoint -q "$1"
+ else
+  local d1 d2
+  d1=$(stat -c %d "$1" 2>/dev/null)
+  d2=$(stat -c %d "$1/.." 2>/dev/null)
+  [[ -n "$d1" && -n "$d2" && "$d1" -ne "$d2" ]]
+ fi
+}
+
 mm6_namespace_close() {
  cd / || { return 2; }
  if [[ "$tmp_mounted" == 1 ]];then umount /tmp 2>/dev/null;fi
  if [[ "$alias_mounted" == 1 ]];then umount -R "$ALIAS" 2>/dev/null;fi
- if [[ "$alias_created" == 1 && "$ALIAS" == "/run/mm6-r36s-$BASHPID" ]] && ! mountpoint -q "$ALIAS";then rmdir "$ALIAS" 2>/dev/null || true;fi
+ if [[ "$alias_created" == 1 && "$ALIAS" == "/run/mm6-r36s-$BASHPID" ]] && ! is_mountpoint "$ALIAS";then rmdir "$ALIAS" 2>/dev/null || true;fi
  if [[ "$run_mounted" == 1 ]];then umount /run 2>/dev/null;fi
  if [[ "$host_run_mounted" == 1 ]];then umount -R "$ORIGINAL_RUN/host-run" 2>/dev/null;fi
 }

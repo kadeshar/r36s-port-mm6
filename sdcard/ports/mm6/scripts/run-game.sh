@@ -147,39 +147,34 @@ export SDL_GAMECONTROLLERCONFIG="${MM6_CONTROLLER_CONFIG:-}"
 export SDL_VIDEODRIVER=x11
 export DISPLAY=:0
 export FONTCONFIG_FILE="${MM6_WESTON:-}/fonts/fonts.conf"
-export ALSA_CONFIG_PATH="$MM6_PORT/asound.conf"
 
-preload_items=()
-if [[ -n "${MM6_NATIVE_PRELOAD:-}" ]]; then
-  preload_items+=("$MM6_NATIVE_PRELOAD")
-fi
-preload_str=""
-if [[ ${#preload_items[@]} -gt 0 ]]; then
-  preload_str=$(IFS=:; echo "${preload_items[*]}")
-fi
-
-box_env=(env ALSA_CONFIG_PATH="$MM6_PORT/asound.conf" LD_LIBRARY_PATH="$MM6_PORT/compat/alsa-legacy-armhf:${MM6_NATIVE_LIBS:-}" ${preload_str:+LD_PRELOAD="$preload_str"}
- CRUSTY_LIBSDL="${MM6_CRUSTY_SDL:-}" CRUSTY_LIBEGL="${MM6_CRUSTY_EGL:-}" CRUSTY_LIBGBM="${MM6_CRUSTY_GBM:-}" CRUSTY_LIBDRM="${MM6_CRUSTY_DRM:-}")
-
-# Wine DLL overrides: native ddraw; audio OFF uses Wine builtin DirectSound with all
-# Wine audio drivers disabled, while audio ON uses the native DSOAL/WinMM path.
-mixer_restore_values=
-mixer_changed=0
+# Keep Wine on ALSA/WinMM; only the host PCM route changes.
+audio_route=legacy_alsa
+alsa_config="$MM6_PORT/asound.conf"
+audio_libs="$MM6_PORT/compat/alsa-legacy-armhf${MM6_NATIVE_LIBS:+:$MM6_NATIVE_LIBS}"
+box_env=(env -u ALSA_PLUGIN_DIR -u PULSE_SERVER)
+probe_output=$(python3 -B "$MM6_PORT/scripts/audio-probe.py" "$MM6_PORT" "$MM6_WORK") || probe_output=probe_failed
+mapfile -t probe_result <<< "$probe_output"
+probe_status=${probe_result[0]:-probe_failed}
+case "$probe_status" in
+  ready)
+    if [[ ${#probe_result[@]} == 3 && -s "$MM6_WORK/alsa-pulse-verified.conf" ]]; then
+      audio_route=firmware_pulse
+      alsa_config="$MM6_WORK/alsa-pulse-verified.conf"
+      audio_libs="${MM6_NATIVE_LIBS:-}"
+      box_env+=("ALSA_PLUGIN_DIR=${probe_result[1]}" "PULSE_SERVER=unix:${probe_result[2]}")
+    else
+      probe_status=probe_failed
+    fi
+    ;;
+  no_socket|plugin_missing|sink_unavailable|helper_invalid|probe_timeout|probe_failed) ;;
+  *) probe_status=probe_failed ;;
+esac
+box_env+=(ALSA_CONFIG_PATH="$alsa_config" LD_LIBRARY_PATH="$audio_libs" LD_PRELOAD="${MM6_NATIVE_PRELOAD:-}"
+  CRUSTY_LIBSDL="${MM6_CRUSTY_SDL:-}" CRUSTY_LIBEGL="${MM6_CRUSTY_EGL:-}" CRUSTY_LIBGBM="${MM6_CRUSTY_GBM:-}" CRUSTY_LIBDRM="${MM6_CRUSTY_DRM:-}")
+mm6_event "audio_firmware_probe status=$probe_status route=$audio_route"
+echo "[MM6] Audio: DSOAL / OpenAL Soft / WinMM / ALSA, route=$audio_route probe=$probe_status"
 wine_started=0
-set_session_volume() {
-  local requested=$1 snapshot
-  if ! snapshot=$(amixer cget "name='Playback Volume'" 2>/dev/null); then
-    mm6_event 'mixer_unchanged capture_failed'; return 0
-  fi
-  mixer_restore_values=$(printf '%s\n' "$snapshot" | sed -n 's/^ *: values=//p')
-  if [[ ! "$mixer_restore_values" =~ ^[0-9]+(,[0-9]+)*$ ]]; then
-    mixer_restore_values=
-    mm6_event 'mixer_unchanged capture_invalid'; return 0
-  fi
-  mixer_changed=1
-  amixer sset 'Playback' "$requested" >/dev/null 2>&1 || mm6_event 'mixer_set_failed'
-}
-echo "[MM6] Audio mode: ON (DSOAL / OpenAL Soft / ALSA + stock Box86, baseline dynarec)"
 export BOX86_DYNAREC_STRONGMEM=0
 export BOX86_DYNAREC_BIGBLOCK=2
 export BOX86_X11THREADS=1
@@ -196,9 +191,8 @@ resampler=linear
 rt-prio=0
 EOF
 cp -f "$MM6_GAME_STAGE/openal.ini" "$MM6_GAME_STAGE/alsoft.ini" || true
-session_volume=40%
 [[ -s "$MM6_GAME_STAGE/openal.ini" ]] || { echo '[MM6] Audio configuration staging failed'; exit 1; }
-mm6_event "audio_config mode=$MM6_AUDIO_MODE alsa_config=$MM6_PORT/asound.conf"
+mm6_event "audio_config mode=$MM6_AUDIO_MODE route=$audio_route alsa_config=${alsa_config##*/}"
 
 # Session header for post-mortem analysis (must run after all exports).
 (
@@ -345,13 +339,6 @@ cleanup_game() {
   echo "[MM6] cleanup rc=$rc at $(date)"
   mm6_event "session_cleanup rc=$rc"
   rm -f -- "$MM6_KILL_PID_FILE" "$MM6_KILL_PID_FILE.tmp" 2>/dev/null || true
-  if [[ "$mixer_changed" == 1 ]]; then
-    if amixer cset "name='Playback Volume'" "$mixer_restore_values" >/dev/null 2>&1; then
-      mm6_event 'mixer_restored'
-    else
-      mm6_event 'mixer_restore_failed'
-    fi
-  fi
   stop_child "${overlay_pid:-}"
   stop_child "${watch_pid:-}"
   stop_child "${osk_pid:-}"
@@ -368,11 +355,9 @@ trap cleanup_game EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-# Cleanup is ready before either audio profile can alter the mixer.
-set_session_volume "$session_volume"
-
 # Start gptokeyb early so virtual controller is ready before game window appears
-if [[ -n "${MM6_GPTOKEYB:-}" && -f "$MM6_PORT/controls.gptk" ]]; then
+gptk_file="$MM6_PORT/controls.gptk"
+if [[ -n "${MM6_GPTOKEYB:-}" && -f "$gptk_file" ]]; then
   echo "Starting gptokeyb..."
   read -r -a mapper <<< "$MM6_GPTOKEYB"
   kill_pattern="run-game[.]sh"
@@ -384,7 +369,7 @@ if [[ -n "${MM6_GPTOKEYB:-}" && -f "$MM6_PORT/controls.gptk" ]]; then
     printf '%s\n' "$MM6_CONTROLLER_CONFIG" > "$MM6_WORK/gamecontrollerdb.txt"
     export SDL_GAMECONTROLLERCONFIG_FILE="$MM6_WORK/gamecontrollerdb.txt"
   fi
-  setsid "${mapper[@]}" "$kill_pattern" -c "$MM6_PORT/controls.gptk" &
+  setsid "${mapper[@]}" "$kill_pattern" -c "$gptk_file" &
   gptk_pid=$!
   echo "gptokeyb PID: $gptk_pid"
 fi

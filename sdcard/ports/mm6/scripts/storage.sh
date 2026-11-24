@@ -24,7 +24,13 @@ if image.exists():
 else:
     if shutil.disk_usage(image.parent).free < size + 128 * 1024 * 1024:
         raise SystemExit('storage_image_no_space: need 1664 MiB on ROM card')
-    mkfs = next((p for p in ('/sbin/mke2fs', '/usr/sbin/mke2fs') if Path(p).is_file()), None)
+    mkfs = None
+    for candidate in ('/sbin/mke2fs', '/sbin/mkfs.ext4', '/usr/sbin/mke2fs', '/usr/sbin/mkfs.ext4', '/usr/bin/mke2fs', '/bin/mke2fs'):
+        if Path(candidate).is_file():
+            mkfs = candidate
+            break
+    if not mkfs:
+        mkfs = shutil.which('mke2fs') or shutil.which('mkfs.ext4')
     if not mkfs:
         raise SystemExit('storage_image_missing_mke2fs')
     temporary = image.with_name('state.ext4.new')

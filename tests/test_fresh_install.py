@@ -105,3 +105,28 @@ class FreshInstallTests(unittest.TestCase):
         # Verify backup contains isolated-gamedata
         backup = next(self.port.parent.glob('mm6-fresh-install-backup-*'))
         self.assertTrue((backup / 'isolated-gamedata').exists())
+
+    def test_is_image_attached_without_losetup_uses_sysfs(self):
+        is_attached = self.ns['is_image_attached']
+        dummy_img = self.port / 'storage/state.ext4'
+        with patch('glob.glob', return_value=['/sys/block/loop0/loop/backing_file']), \
+             patch('builtins.open', unittest.mock.mock_open(read_data=str(dummy_img.resolve()) + '\n')), \
+             patch('shutil.which', return_value=None):
+            self.assertTrue(is_attached(dummy_img))
+
+    def test_is_image_attached_returns_false_when_no_match_and_no_losetup(self):
+        is_attached = self.ns['is_image_attached']
+        dummy_img = self.port / 'storage/state.ext4'
+        with patch('glob.glob', return_value=[]), \
+             patch('shutil.which', return_value=None), \
+             patch('pathlib.Path.exists', return_value=False):
+            self.assertFalse(is_attached(dummy_img))
+
+    def test_attached_image_blocks_fresh_install_reset(self):
+        storage_dir = self.port / 'storage'
+        storage_dir.mkdir(parents=True, exist_ok=True)
+        img = storage_dir / 'state.ext4'
+        img.write_bytes(b'dummy ext4')
+        with patch.dict(self.ns, {'is_image_attached': lambda p: True}):
+            with self.assertRaisesRegex(RuntimeError, 'State image still attached'):
+                self.ns['reset'](self.port, self.state, False)

@@ -2,10 +2,13 @@
 """Startup selection menu for Might and Magic VI on R36S.
 
 Direct CORE X11 client (DISPLAY=:0) with evdev gamepad input.
-Provides audio and performance-overlay choices before launching Wine/MM6.
-Outputs a fixed protocol: 'audio=<disabled|alsa|alsa_safe> fps=<0|1|2|3|4>'
+Provides performance-overlay and controller choices.
+Supports nested Options, Controller Setup, and interactive Calibration submenus.
+Outputs a fixed protocol:
+'fps=<0|1|2|3|4> ctrl=<auto|r36s|retrogame|rg35xxh|manual>'
 Exit 10 means cancel/exit.
 """
+import json
 import os
 from pathlib import Path
 import select
@@ -24,6 +27,7 @@ if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, SCRIPT_DIR)
 
 CANCEL = 10
+CALIB_TIMEOUT = 5.0
 EVENT = struct.Struct('@llHHi')  # Linux input_event
 PAD_ACTIONS = {
     0x220: 'up', 0x221: 'down', 0x222: 'left', 0x223: 'right',
@@ -36,15 +40,44 @@ PAD_ACTIONS = {
 
 
 def get_pad_actions():
-    if os.environ.get('MM6_SWAP_AB') == '1':
-        mapping = dict(PAD_ACTIONS)
-        mapping[0x131] = 'cancel'
-        mapping[0x130] = 'accept'
-        return mapping
     return PAD_ACTIONS
+
 
 PORT_VERSION = '1.0-test.1'
 OVERLAY_LEVELS = ('OFF', 'LEVEL 1', 'LEVEL 2', 'LEVEL 3', 'LEVEL 4')
+CONTROLLER_MODES = ('auto', 'r36s', 'retrogame', 'rg35xxh', 'manual')
+CONTROLLER_LABELS = ('AUTO', 'R36S', 'RETROGAME', 'RG35XX-H', 'MANUAL')
+
+STICK_TARGETS = {
+    'LS_X': 0,  # ABS_X
+    'LS_Y': 1,  # ABS_Y
+    'RS_X': 3,  # ABS_RX
+    'RS_Y': 4,  # ABS_RY
+}
+
+CALIB_TARGETS = (
+    ('A', 'A BUTTON'),
+    ('B', 'B BUTTON'),
+    ('X', 'X BUTTON'),
+    ('Y', 'Y BUTTON'),
+    ('UP', 'DPAD UP'),
+    ('DOWN', 'DPAD DOWN'),
+    ('LEFT', 'DPAD LEFT'),
+    ('RIGHT', 'DPAD RIGHT'),
+    ('TL', 'L1 BUTTON'),
+    ('LT', 'L2 BUTTON'),
+    ('TR', 'R1 BUTTON'),
+    ('RT', 'R2 BUTTON'),
+    ('LS_X', 'L-STICK LEFT'),
+    ('LS_Y', 'L-STICK UP'),
+    ('RS_X', 'R-STICK LEFT'),
+    ('RS_Y', 'R-STICK UP'),
+    ('SELECT', 'SELECT BUTTON'),
+    ('START', 'START BUTTON'),
+    ('THUMBL', 'L3 BUTTON'),
+    ('THUMBR', 'R3 BUTTON'),
+    ('MODE', 'MENU / FN BUTTON'),
+)
 
 # Built-in 5x7 font
 FONT = dict(zip('ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 -:/<>.()', (
@@ -62,30 +95,63 @@ FONT = dict(zip('ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 -:/<>.()', (
     '02040808080402', '08040202020408')))
 FONT['x'] = '0000110A040A11'
 FONT['&'] = '0C12140815120D'
+FONT['+'] = '0004041F040400'
 
 
-def config_path():
+def get_config_dir():
+    port = os.environ.get('MM6_PORT')
+    if port:
+        return Path(port) / 'config'
+    return Path(__file__).resolve().parents[1] / 'config'
+
+
+def legacy_config_path():
     state = os.environ.get('MM6_STATE') or os.path.expanduser('~/.local/share/mm6-r36s')
     return os.path.join(state, 'menu.conf')
 
 
+def config_path():
+    return legacy_config_path()
+
+
 def load_config():
-    cfg = {'fps': '0'}
+    """Load configuration from settings.json or fallback legacy menu.conf."""
+    cfg = {
+        'schema_version': 1,
+        'profile': 'gdi',
+        'perf_overlay': 0,
+    }
+    settings_path = get_config_dir() / 'settings.json'
+    if settings_path.is_file():
+        try:
+            with open(settings_path, 'r', encoding='utf-8') as f:
+                data = json.load(f)
+                if isinstance(data, dict):
+                    cfg.update(data)
+                    return cfg
+        except Exception:
+            pass
+
+    # Legacy menu.conf fallback
     try:
-        with open(config_path(), 'r', encoding='utf-8') as f:
+        with open(legacy_config_path(), 'r', encoding='utf-8') as f:
             for line in f:
                 line = line.strip()
                 if '=' in line and not line.startswith('#'):
                     k, v = line.split('=', 1)
-                    cfg[k.strip().lower()] = v.strip().lower()
+                    k = k.strip().lower()
+                    v = v.strip().lower()
+                    if k == 'fps':
+                        cfg['perf_overlay'] = int(v) if v in ('0', '1', '2', '3', '4') else 0
     except Exception:
         pass
     return cfg
 
 
 def save_config(fps_level):
+    """Legacy save helper for backwards compatibility."""
     try:
-        p = config_path()
+        p = legacy_config_path()
         os.makedirs(os.path.dirname(p), exist_ok=True)
         with open(p, 'w', encoding='utf-8') as f:
             f.write('# MM6 launcher saved settings\n')
@@ -94,18 +160,93 @@ def save_config(fps_level):
         pass
 
 
-class MenuModel:
+def save_settings(settings):
+    """Save persistent launcher settings atomically to config/settings.json."""
+    try:
+        cdir = get_config_dir()
+        cdir.mkdir(parents=True, exist_ok=True)
+        path = cdir / 'settings.json'
+        tmp = path.with_suffix('.tmp')
+        with open(tmp, 'w', encoding='utf-8') as f:
+            json.dump(settings, f, indent=2)
+        tmp.replace(path)
+    except Exception:
+        pass
+
+
+def load_controller_mode():
+    try:
+        path = get_config_dir() / 'controller.json'
+        if path.is_file():
+            with open(path, 'r', encoding='utf-8') as f:
+                mode = json.load(f).get('mode', 'auto')
+                if mode in CONTROLLER_MODES:
+                    return mode
+    except Exception:
+        pass
+    env_mode = os.environ.get('MM6_CONTROLLER_MODE')
+    return env_mode if env_mode in CONTROLLER_MODES else 'auto'
+
+
+def save_controller_mode(mode):
+    try:
+        cdir = get_config_dir()
+        cdir.mkdir(parents=True, exist_ok=True)
+        path = cdir / 'controller.json'
+        tmp = path.with_suffix('.tmp')
+        with open(tmp, 'w', encoding='utf-8') as f:
+            json.dump({'schema_version': 1, 'mode': mode}, f, indent=2)
+        tmp.replace(path)
+    except Exception:
+        pass
+
+
+def save_custom_pad(bindings):
+    try:
+        cdir = get_config_dir()
+        cdir.mkdir(parents=True, exist_ok=True)
+        path = cdir / 'custom_pad.json'
+        tmp = path.with_suffix('.tmp')
+        with open(tmp, 'w', encoding='utf-8') as f:
+            json.dump(bindings, f, indent=2)
+        tmp.replace(path)
+    except Exception:
+        pass
+
+
+class Menu:
     def __init__(self):
         cfg = load_config()
-        self.row = 1  # default focus on "START GAME"
-        raw_fps = cfg.get('fps', '0')
-        if raw_fps in ('0', '1', '2', '3', '4'):
+        self.screen = 'main'  # 'main' | 'options' | 'controller' | 'calibrate'
+        self.row = 0          # Main screen defaults to row 0: 'START GAME'
+
+        # Perf overlay
+        raw_fps = cfg.get('perf_overlay', 0)
+        if isinstance(raw_fps, int) and 0 <= raw_fps <= 4:
+            self.fps_level = raw_fps
+        elif str(raw_fps) in ('0', '1', '2', '3', '4'):
             self.fps_level = int(raw_fps)
-        elif raw_fps in ('on', 'true', 'yes'):
-            self.fps_level = 1
         else:
             self.fps_level = 0
+
+        # Controller mode
+        self.controller_mode = load_controller_mode()
+
         self.result = None
+
+        # Calibration state
+        self.calib_step = 0
+        self.calib_keys = {}
+        self.calib_triggers = {}
+        self.calib_axis_map = {}
+        self.calib_axis_centers = {}
+        self.calib_held_code = None
+        self.calib_held_kind = None
+        self.calib_held_peak = 0
+        self.calib_held_start = 0.0
+        self.calib_deadline = 0.0
+        self.calib_needs_repaint = False
+        self._cancel_chord_since = 0.0
 
     @property
     def fps(self):
@@ -115,24 +256,318 @@ class MenuModel:
     def overlay_label(self):
         return OVERLAY_LEVELS[self.fps_level]
 
+    @property
+    def controller_mode_label(self):
+        idx = CONTROLLER_MODES.index(self.controller_mode) if self.controller_mode in CONTROLLER_MODES else 0
+        return CONTROLLER_LABELS[idx]
+
+    @property
+    def calib_target_label(self):
+        if self.calib_step < len(CALIB_TARGETS):
+            return CALIB_TARGETS[self.calib_step][1]
+        return 'COMPLETE'
+
+    @property
+    def calib_seconds_left(self):
+        rem = max(0, int(self.calib_deadline - time.monotonic()) + 1)
+        return min(5, rem)
+
+    @property
+    def calib_total_steps(self):
+        return len(CALIB_TARGETS)
+
     def action(self, act):
         if self.result is not None:
             return
-        if act == 'cancel':
-            self.result = 'cancel'
-        elif act in ('up', 'down'):
-            self.row = (self.row + (-1 if act == 'up' else 1)) % 3
-        elif act in ('left', 'right'):
-            if self.row == 0:
-                step = -1 if act == 'left' else 1
-                self.fps_level = (self.fps_level + step) % len(OVERLAY_LEVELS)
-        elif act == 'accept':
-            if self.row == 0:
-                self.fps_level = 0 if self.fps_level > 0 else 1
-            elif self.row == 1:
-                self.result = 'launch'
-            elif self.row == 2:
+
+        if self.screen == 'main':
+            if act == 'cancel':
                 self.result = 'cancel'
+            elif act in ('up', 'down'):
+                self.row = (self.row + (-1 if act == 'up' else 1)) % 3
+            elif act == 'accept':
+                if self.row == 0:
+                    self.result = 'launch'
+                elif self.row == 1:
+                    self.screen = 'options'
+                    self.row = 0
+                elif self.row == 2:
+                    self.result = 'cancel'
+
+        elif self.screen == 'options':
+            if act == 'cancel':
+                self.screen = 'main'
+                self.row = 1
+            elif act in ('up', 'down'):
+                self.row = (self.row + (-1 if act == 'up' else 1)) % 3
+            elif act in ('left', 'right', 'accept'):
+                if self.row == 0:  # PERF OVERLAY
+                    if act == 'left':
+                        self.fps_level = (self.fps_level - 1) % len(OVERLAY_LEVELS)
+                    elif act == 'right':
+                        self.fps_level = (self.fps_level + 1) % len(OVERLAY_LEVELS)
+                    else:
+                        self.fps_level = 0 if self.fps_level > 0 else 1
+                elif self.row == 1:  # CONTROLLER SETUP
+                    if act == 'accept':
+                        self.screen = 'controller'
+                        self.row = 0
+                elif self.row == 2:  # BACK
+                    if act == 'accept':
+                        self.screen = 'main'
+                        self.row = 1
+
+        elif self.screen == 'controller':
+            if act == 'cancel':
+                self.screen = 'options'
+                self.row = 1
+            elif act in ('up', 'down'):
+                if self.controller_mode != 'manual':
+                    # Only row 0 (MODE) and row 2 (BACK) are selectable when not manual
+                    self.row = 2 if self.row == 0 else 0
+                else:
+                    self.row = (self.row + (-1 if act == 'up' else 1)) % 3
+            elif act in ('left', 'right'):
+                if self.row == 0:
+                    delta = -1 if act == 'left' else 1
+                    cur = CONTROLLER_MODES.index(self.controller_mode) if self.controller_mode in CONTROLLER_MODES else 0
+                    self.controller_mode = CONTROLLER_MODES[(cur + delta) % len(CONTROLLER_MODES)]
+                    save_controller_mode(self.controller_mode)
+            elif act == 'accept':
+                if self.row == 0:
+                    cur = CONTROLLER_MODES.index(self.controller_mode) if self.controller_mode in CONTROLLER_MODES else 0
+                    self.controller_mode = CONTROLLER_MODES[(cur + 1) % len(CONTROLLER_MODES)]
+                    save_controller_mode(self.controller_mode)
+                elif self.row == 1:
+                    if self.controller_mode == 'manual':
+                        self.start_calibration()
+                elif self.row == 2:
+                    self.screen = 'options'
+                    self.row = 1
+
+        elif self.screen == 'calibrate':
+            if act in ('cancel', 'accept'):
+                self.cancel_calibration()
+
+    def start_calibration(self):
+        self.screen = 'calibrate'
+        self.row = 0
+        self.calib_step = 0
+        self.calib_keys = {}
+        self.calib_triggers = {}
+        self.calib_axis_map = {}
+        self.calib_axis_centers = {}
+        self.calib_held_code = None
+        self.calib_held_kind = None
+        self.calib_held_peak = 0
+        self.calib_held_start = 0.0
+        self.calib_deadline = time.monotonic() + CALIB_TIMEOUT
+        self.calib_needs_repaint = True
+
+    def cancel_calibration(self):
+        self.screen = 'controller'
+        self.row = 1
+        self.calib_held_code = None
+        self.calib_held_kind = None
+        self.calib_held_peak = 0
+        self.calib_held_start = 0.0
+        self.calib_axis_centers.clear()
+        self.calib_needs_repaint = True
+
+    def skip_calibration_step(self, pad=None):
+        self.calib_step += 1
+        self.calib_held_code = None
+        self.calib_held_kind = None
+        self.calib_held_peak = 0
+        self.calib_held_start = 0.0
+        self.calib_axis_centers.clear()
+        if self.calib_step >= len(CALIB_TARGETS):
+            self.finish_calibration(pad=pad)
+        else:
+            self.calib_deadline = time.monotonic() + CALIB_TIMEOUT
+        self.calib_needs_repaint = True
+
+    def record_calibration_step(self, code, pad=None):
+        if self.calib_step < len(CALIB_TARGETS):
+            target_key, _ = CALIB_TARGETS[self.calib_step]
+            if target_key == 'LT':
+                self.calib_triggers[code] = 2  # ABS_Z
+            elif target_key == 'RT':
+                self.calib_triggers[code] = 5  # ABS_RZ
+            else:
+                self.calib_keys[code] = target_key
+            self.calib_step += 1
+            self.calib_held_code = None
+            self.calib_held_kind = None
+            self.calib_held_peak = 0
+            self.calib_held_start = 0.0
+            self.calib_axis_centers.clear()
+            if self.calib_step >= len(CALIB_TARGETS):
+                self.finish_calibration(pad=pad)
+            else:
+                self.calib_deadline = time.monotonic() + CALIB_TIMEOUT
+            self.calib_needs_repaint = True
+
+    def record_calibration_trigger(self, axis_code, pad=None):
+        if self.calib_step < len(CALIB_TARGETS):
+            target_key, _ = CALIB_TARGETS[self.calib_step]
+            if target_key in ('LT', 'RT'):
+                dest = 2 if target_key == 'LT' else 5
+                self.calib_triggers[axis_code] = dest
+                self.calib_step += 1
+                self.calib_held_code = None
+                self.calib_held_kind = None
+                self.calib_held_peak = 0
+                self.calib_held_start = 0.0
+                self.calib_axis_centers.clear()
+                if self.calib_step >= len(CALIB_TARGETS):
+                    self.finish_calibration(pad=pad)
+                else:
+                    self.calib_deadline = time.monotonic() + CALIB_TIMEOUT
+                self.calib_needs_repaint = True
+
+    def record_calibration_stick(self, target_key, code, pad=None):
+        if self.calib_step < len(CALIB_TARGETS):
+            target_axis = STICK_TARGETS.get(target_key)
+            if target_axis is not None:
+                self.calib_axis_map[code] = target_axis
+            self.calib_step += 1
+            self.calib_held_code = None
+            self.calib_held_kind = None
+            self.calib_held_peak = 0
+            self.calib_held_start = 0.0
+            self.calib_axis_centers.clear()
+            if self.calib_step >= len(CALIB_TARGETS):
+                self.finish_calibration(pad=pad)
+            else:
+                self.calib_deadline = time.monotonic() + CALIB_TIMEOUT
+            self.calib_needs_repaint = True
+
+    def handle_calibration_event(self, kind, code, value, pad=None):
+        if self.screen != 'calibrate' or self.calib_step >= len(CALIB_TARGETS):
+            return
+
+        now = time.monotonic()
+        target_key, _ = CALIB_TARGETS[self.calib_step]
+
+        if target_key in STICK_TARGETS:
+            if kind == 3:  # EV_ABS
+                info = pad.axis_info(code) if pad is not None and hasattr(pad, 'axis_info') else None
+                if info is not None:
+                    lo, hi = info[1], info[2]
+                    flat = max(16, info[4])
+                    span = max(1, hi - lo)
+                    push_thresh = max(40, int(span * 0.20))
+                    release_thresh = max(flat * 2, max(40, int(span * 0.10)))
+                else:
+                    push_thresh, release_thresh = 6000, 3000
+
+                if code not in self.calib_axis_centers:
+                    self.calib_axis_centers[code] = value
+                center = self.calib_axis_centers[code]
+                diff = abs(value - center)
+
+                if self.calib_held_code == code:
+                    if diff > self.calib_held_peak:
+                        self.calib_held_peak = diff
+                    if diff < release_thresh and (now - self.calib_held_start) >= 0.08:
+                        self.record_calibration_stick(target_key, code, pad=pad)
+                elif self.calib_held_code is None:
+                    if diff >= push_thresh:
+                        self.calib_held_code = code
+                        self.calib_held_kind = 3
+                        self.calib_held_peak = diff
+                        self.calib_held_start = now
+                        self.calib_needs_repaint = True
+            return
+
+        if kind == 1:  # EV_KEY
+            if value == 1:
+                if self.calib_held_code is None:
+                    self.calib_held_code = code
+                    self.calib_held_kind = 1
+                    self.calib_held_start = now
+                    self.calib_needs_repaint = True
+            elif value == 0:
+                if self.calib_held_code == code:
+                    self.record_calibration_step(code, pad=pad)
+        elif kind == 3:  # EV_ABS (Triggers)
+            if target_key in ('LT', 'RT'):
+                info = pad.axis_info(code) if pad is not None and hasattr(pad, 'axis_info') else None
+                lo = info[1] if info is not None else 0
+                hi = info[2] if info is not None else 255
+                span = max(1, hi - lo)
+                push_thresh = max(30, int(span * 0.35))
+                release_thresh = max(10, int(span * 0.15))
+                diff = abs(value - lo)
+                if self.calib_held_code == code:
+                    if diff < release_thresh and (now - self.calib_held_start) >= 0.08:
+                        self.record_calibration_trigger(code, pad=pad)
+                elif self.calib_held_code is None:
+                    if diff >= push_thresh:
+                        self.calib_held_code = code
+                        self.calib_held_kind = 3
+                        self.calib_held_start = now
+                        self.calib_needs_repaint = True
+
+    def finish_calibration(self, pad=None):
+        axis_map = {'0': 0, '1': 1, '3': 3, '4': 4}
+        for c, t in self.calib_axis_map.items():
+            axis_map[str(c)] = t
+
+        bindings = {
+            'layout': 'manual',
+            'keys': {str(c): k for c, k in self.calib_keys.items()},
+            'triggers': {str(c): t for c, t in self.calib_triggers.items()},
+            'axis_map': axis_map,
+        }
+        save_custom_pad(bindings)
+        self.controller_mode = 'manual'
+        save_controller_mode('manual')
+        self.screen = 'controller'
+        self.row = 1
+        self.calib_held_code = None
+        self.calib_held_kind = None
+        self.calib_held_peak = 0
+        self.calib_held_start = 0.0
+        self.calib_axis_centers.clear()
+        self.calib_needs_repaint = True
+
+    def tick_calibration(self, pad=None):
+        if self.screen != 'calibrate':
+            return
+        now = time.monotonic()
+        if self.calib_held_code is not None and self.calib_held_kind == 3 and pad is not None:
+            cur_val = pad.axis_val(self.calib_held_code)
+            if cur_val is not None:
+                info = pad.axis_info(self.calib_held_code)
+                lo = info[1] if info else 0
+                hi = info[2] if info else 255
+                span = max(1, hi - lo)
+                release_thresh = max(10, int(span * 0.15))
+                target_key, _ = CALIB_TARGETS[self.calib_step] if self.calib_step < len(CALIB_TARGETS) else ('', '')
+                if target_key in STICK_TARGETS:
+                    center = self.calib_axis_centers.get(self.calib_held_code, (lo + hi) // 2)
+                    diff = abs(cur_val - center)
+                else:
+                    diff = abs(cur_val - lo)
+                if diff < release_thresh and (now - self.calib_held_start) >= 0.08:
+                    if target_key in STICK_TARGETS:
+                        self.record_calibration_stick(target_key, self.calib_held_code, pad=pad)
+                    elif target_key in ('LT', 'RT'):
+                        self.record_calibration_trigger(self.calib_held_code, pad=pad)
+        if now >= self.calib_deadline:
+            self.skip_calibration_step(pad=pad)
+
+    def selection(self):
+        return (
+            'fps=' + str(self.fps_level),
+            'ctrl=' + self.controller_mode,
+        )
+
+
+# Alias for backward compatibility
+MenuModel = Menu
 
 
 # Handheld Vendor:Product IDs and names recognized across PortMaster ecosystem
@@ -170,6 +605,7 @@ class PadReader:
         self.held = set()
         self.stick_x = 0
         self.stick_y = 0
+        self.last_raw = []
         self.actions_map = get_pad_actions()
         devices = []
         for p in sorted(Path('/sys/class/input').glob('event[0-9]*')):
@@ -230,9 +666,11 @@ class PadReader:
 
     def _process_data(self, data):
         acts = []
+        raw = []
         while len(data) >= EVENT.size:
             _, _, kind, code, value = EVENT.unpack(data[:EVENT.size])
             data = data[EVENT.size:]
+            raw.append((kind, code, value))
             if kind == 1:  # EV_KEY
                 if value == 0:
                     self.held.discard(code)
@@ -258,7 +696,30 @@ class PadReader:
                             acts.append('left')
                         elif new_x == 1:
                             acts.append('right')
+        self.last_raw = raw
         return acts
+
+    def raw_events(self):
+        res = self.last_raw
+        self.last_raw = []
+        return res
+
+    def axis_info(self, code):
+        """Query (value, min, max, fuzz, flat, res) for axis code via EVIOCGABS."""
+        if fcntl is None:
+            return None
+        for fd in self.fds:
+            try:
+                val = struct.unpack('<6i', fcntl.ioctl(fd, 0x80184540 + code, bytes(24)))
+                if val[2] > val[1]:
+                    return val
+            except Exception:
+                pass
+        return None
+
+    def axis_val(self, code):
+        info = self.axis_info(code)
+        return info[0] if info else None
 
     def actions(self):
         if not self.fds:
@@ -268,6 +729,7 @@ class PadReader:
         except (ValueError, OSError):
             return []
         if not readable:
+            self.last_raw = []
             return []
         all_actions = []
         for fd in readable:
@@ -301,13 +763,62 @@ class PadReader:
         self.fd = None
 
 
+def run(screen, pad, sleep=time.sleep):
+    model = Menu()
+    screen.draw(model)
+    sleep(0.35)
+    if pad:
+        pad.flush()
+    screen.actions()
+
+    while model.result is None:
+        before = (model.screen, model.row, model.fps_level, model.controller_mode)
+        pad_actions = pad.actions() if pad else []
+        screen_actions = screen.actions()
+
+        if model.screen == 'calibrate':
+            if 'cancel' in screen_actions:
+                model.cancel_calibration()
+            else:
+                held_keys = getattr(pad, 'held', set()) if pad else set()
+                # Cancel only if Select AND Start chord is held simultaneously for > 0.4s
+                has_select = any(c in held_keys for c in (0x2c0, 0x13a, 0x136))
+                has_start = any(c in held_keys for c in (0x2c1, 0x13b, 0x137))
+                if has_select and has_start:
+                    if getattr(model, '_cancel_chord_since', 0.0) == 0.0:
+                        model._cancel_chord_since = time.monotonic()
+                    elif time.monotonic() - model._cancel_chord_since >= 0.4:
+                        model.cancel_calibration()
+                else:
+                    model._cancel_chord_since = 0.0
+                    raw_events = getattr(pad, 'raw_events', lambda: [])() if pad else []
+                    for kind, code, value in raw_events:
+                        model.handle_calibration_event(kind, code, value, pad=pad)
+                    model.tick_calibration(pad=pad)
+        else:
+            for act in pad_actions + screen_actions:
+                model.action(act)
+
+        if model.result is None:
+            after = (model.screen, model.row, model.fps_level, model.controller_mode)
+            if after != before:
+                screen.draw(model)
+            elif model.screen == 'calibrate' and model.calib_needs_repaint:
+                model.calib_needs_repaint = False
+                screen.draw(model)
+            sleep(0.02)
+
+    return model.selection() if model.result == 'launch' else None
+
+
 def main():
     try:
         from menu_x11 import Screen
     except ImportError:
-        # Fallback to defaults if X11 client unavailable
         cfg = load_config()
-        print('audio=alsa fps=%s' % cfg.get('fps', '0'), flush=True)
+        fps = cfg.get('perf_overlay', 0)
+        ctrl = load_controller_mode()
+        print('fps=%s ctrl=%s' % (fps, ctrl), flush=True)
         return 0
 
     screen = None
@@ -316,30 +827,28 @@ def main():
         subtitle = ('R36S PORT ' + PORT_VERSION).upper()
         screen = Screen(FONT, subtitle=subtitle)
         pad = PadReader()
-        model = MenuModel()
-        screen.draw(model)
+        selection = run(screen, pad)
+        if selection is None:
+            return CANCEL
 
-        time.sleep(0.4)
-        if pad:
-            pad.flush()
-        screen.actions()
+        # Extract values from selection
+        sel_dict = {}
+        for token in selection:
+            if '=' in token:
+                k, v = token.split('=', 1)
+                sel_dict[k] = v
 
-        while model.result is None:
-            before = (model.row, model.fps_level)
-            actions = (pad.actions() if pad else []) + screen.actions()
-            for act in actions:
-                model.action(act)
-            if model.result is None:
-                after = (model.row, model.fps_level)
-                if after != before:
-                    screen.draw(model)
-                time.sleep(0.02)
+        # Persist confirmed launcher configuration
+        save_settings({
+            'schema_version': 1,
+            'profile': 'gdi',
+            'perf_overlay': int(sel_dict.get('fps', '0')),
+        })
+        save_controller_mode(sel_dict.get('ctrl', 'auto'))
+        save_config(int(sel_dict.get('fps', '0')))
 
-        if model.result == 'launch':
-            save_config(model.fps_level)
-            print('audio=alsa fps=%d' % model.fps_level, flush=True)
-            return 0
-        return CANCEL
+        print(' '.join(selection), flush=True)
+        return 0
     except KeyboardInterrupt:
         return CANCEL
     except Exception as exc:

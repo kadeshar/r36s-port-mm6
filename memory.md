@@ -1,5 +1,242 @@
 # MM6 port — session memory (newest first)
 
+## 2026-11-24 — Deployed firmware detection fixes and simulated a fresh install on R36S
+
+- **Request:** Deploy the display/audio update and simulate a fresh installation on the console.
+- **Deployment:** Updated only the launcher, `display-probe.sh`, `audio-probe.py`, `run-game.sh`, `weston-session.sh`, the ARMHF PCM helper, and `runtime-manifest.json` under `/roms2/ports/`. Deployment backup: `/roms2/ports/mm6-deploy-backup-20261124_081804_067218`. Remote Bash syntax, Python compilation, all seven installed SHA-256 hashes, and all bundled runtime-manifest pins passed.
+- **Reset:** Reviewed the helper's dry run and confirmed MM6's image had no attached loop device. The helper verified save and runtime tar backups by SHA-256, then removed exactly 15 generated targets: menu/controller/settings state, logs and freeze dumps, the verification stamp, and MM6's private `storage/state.ext4` (including the extracted runtimes and Wine prefix). Reset backup: `/roms2/ports/mm6-fresh-install-backup-20261124_081841_888866`.
+- **Preservation:** The helper verified all gamedata and save inventories matched byte-for-byte. A separate before/after audit confirmed all 15 targets are absent, the rest of the MM6 payload and home state are unchanged, and the session lock inode was preserved. No Git operations or game launch.
+- **User-only check pending:** Launch from EmulationStation; first launch recreates the runtime image and Wine prefix. Check full-screen framing, music/effects, volume controls, and clean exit.
+
+## 2026-11-24 — Ported PD2 display and firmware audio detection
+
+- **Request:** Apply the recent Project Diablo 2 resolution and audio detection fixes to MM6 without depending on another port.
+- **Display:** The launcher and `scripts/display-probe.sh` prefer a valid `MM6_DISPLAY_RESOLUTION` override, then PortMaster's standalone SDL probe (2-second deadline, 1-second kill grace), then connected `card0` DRM modes, visible `fb0/mode` or `fb0/modes`, and finally 640×480. Knulli's PortMaster hooks use SDL dummy; the separate probe uses KMSDRM without requiring DRM master. Do not use hook dimensions or `fb0/virtual_size`: stacked buffers can report 640×960 for a 640×480 screen. `logs/launcher.log` records probe result, duration and selected source; `weston-session.log` records the applied viewport. Weston DRM/GL, the Wine desktop and the 640×480 GDI profile are unchanged.
+- **Audio:** `scripts/audio-probe.py` checks for a local PulseAudio/PipeWire-Pulse socket, an ARM32 ALSA Pulse plugin, a live default sink, and successful nonblocking opens of both `default` and `plughw:0,0`. The pinned ARMHF helper sends no samples; its source is in `tools/alsa_native.c`. Only the verified session-local config enables firmware Pulse; the fallback remains the bundled time32 ALSA/RK817 profile. `scripts/run-game.sh` keeps Wine ALSA/WinMM and DSOAL, removes the unconditional 40% mixer adjustment, and logs the route and probe result to `logs/events.log` and `log.txt`. Do not infer sustained playback or hardware volume behavior from a successful open probe. PD2's device-specific gain services were not ported.
+- **Validation:** 104 static/synthetic tests, 1 skipped, no failures; 7/7 layout checks. Bash syntax, Python compilation, JSON/XML metadata, runtime SHA-256 and release allowlist verified. No console access, deployment, Git operations or game launch. Protected original data, console gamedata and saves untouched.
+- **User-only check pending:** Copy the updated launcher and MM6 payload files from `sdcard/ports/` into the SD card's existing `ports/` directory, preserving `mm6/gamedata` and saves. Launch from EmulationStation, confirm the full image is visible, test music, effects and volume buttons, then exit normally. Collect the logs above if results differ across firmware.
+
+## 2026-11-18 — Fresh installation simulation executed on R36S console
+
+- **User instruction:** "Simulate fresh installation on console".
+- **Execution via `tools/simulate_fresh_install.py`:**
+  1. **Dry-Run Preview:**
+     - Verified console inactivity (exclusive flock on `session.lock` acquired, no active MM6 processes).
+     - Inventoried 15 generated runtime targets (`menu.conf`, `controller.json`, `settings.json`, generated `state.ext4`, and runtime logs/dumps).
+     - Confirmed all gamedata and save directories (`gamedata/`, `gamedata/Saves`, `gamedata/saves`, `$MM6_STATE/saves`) are 100% excluded from reset scope.
+  2. **Backup & Verification:**
+     - Created timestamped archive backup at `/roms2/ports/mm6-fresh-install-backup-20261118_160558_259263`.
+     - All reset targets and save directories archived into `.tar` format and per-file SHA-256 verified against live source before any modification.
+  3. **Scoped Runtime Reset:**
+     - Cleared the 15 generated runtime targets (including `state.ext4` so next launch generates a fresh ext4 state image and extracts Wine/Box86 cleanly).
+     - Preserved `session.lock` inode (lock released on script exit).
+     - Post-reset verification passed: complete gamedata and save directory SHA256 inventories remained 100% bit-identical.
+     - No game launched; console game launch testing remains reserved exclusively for the user.
+
+
+## 2026-11-18 — Removed Knulli-unsupported commands (losetup, sudo when root, unshare fallback, mountpoint)
+
+- **User instruction:** "Removed all this unsupported by knulli command like losetup".
+- **Audited differences vs Knulli OS:**
+  - On Knulli (Batocera-based single-user root system):
+    1. `losetup` is missing or busybox-restricted.
+    2. `sudo` does not exist (single-user root system).
+    3. `runuser` does not exist.
+    4. `unshare` binary can be missing or lack `--propagation`.
+    5. `mountpoint` command is not guaranteed to exist.
+    6. `mke2fs` can be located in `/usr/bin`, `/bin`, or via `PATH`.
+- **Changes made:**
+  - `tools/simulate_fresh_install.py`:
+    - Replaced hardcoded `subprocess.run(['sudo', '-n', '/sbin/losetup', '-j', ...])` with `is_image_attached(image)` helper.
+    - `is_image_attached()` inspects `/sys/block/loop*/loop/backing_file` directly via sysfs (pure Linux kernel, 0 external binaries required), falling back to `losetup` only if installed and executable. Never throws `FileNotFoundError`.
+  - `sdcard/ports/Might and Magic VI.sh`:
+    - Reset `SUDO=()` when running as root (`$(id -u) -eq 0`) so `sudo` is never invoked on Knulli.
+    - Added fallback to `sdcard/ports/mm6/scripts/unshare_shim.py` when `unshare` binary is not found on the host system.
+  - `sdcard/ports/mm6/scripts/unshare_shim.py`:
+    - Added fallback mount namespace shim (matching Project Diablo 2) using `libc.unshare(CLONE_NEWNS)` / syscall 97 (aarch64) and `MS_REC | MS_PRIVATE`.
+  - `sdcard/ports/mm6/scripts/private-namespace.sh`:
+    - Replaced direct `mountpoint -q "$ALIAS"` with `is_mountpoint()` helper that checks `command -v mountpoint` and falls back to `stat -c %d` filesystem inode ID comparison.
+  - `sdcard/ports/mm6/scripts/storage.sh`:
+    - Expanded `mke2fs` candidate search across `/sbin`, `/usr/sbin`, `/usr/bin`, `/bin`, and `shutil.which('mke2fs')` / `shutil.which('mkfs.ext4')`.
+  - `release-files.json`:
+    - Added `mm6/scripts/unshare_shim.py` to allowlist.
+  - `tests/test_fresh_install.py` & `tests/test_storage.py`:
+    - Added tests verifying `is_image_attached` behavior with and without `losetup`, root `SUDO=()` reset, `unshare_shim.py` presence, and `is_mountpoint` fallback.
+- **Validation:**
+  - 98/98 tests passing (`python -B -m unittest discover -s tests`).
+  - Layout tests (`test_layout.py`) 7/7 passing; exact release allowlist verified.
+  - Static shell syntax (`test_static_syntax.py`, `bash -n`) verified for all scripts.
+  - No Git operations performed; no console mutation or game launch.
+
+
+
+## 2026-11-18 — Removed Audio, Resolution, and Swap A/B options from menu and scripts
+
+- **User instruction:** "Why you added: Audio Resolution Swap A/B i didnt asked about that. Remove it because doesnt make anything".
+- **Changes made:**
+  - `start_menu.py`:
+    - Removed `AUDIO_MODES`, `AUDIO_LABELS`, `RESOLUTIONS`, `RESOLUTION_LABELS`, `SWAP_AB_MODES`, `SWAP_AB_LABELS`.
+    - Removed `audio_mode`, `resolution`, `swap_ab` from `Menu` and config serialization.
+    - Options submenu simplified to 3 rows:
+      - Row 0: `PERF OVERLAY: <level>`
+      - Row 1: `CONTROLLER SETUP`
+      - Row 2: `BACK`
+    - Output format updated to `fps=<level> ctrl=<mode>`.
+  - `menu_x11.py`:
+    - Cleaned up `Screen.draw` options screen rendering to display the 3 rows with standard vertical spacing and gold selection box.
+  - `weston-session.sh`:
+    - Updated token parsing to parse only `fps=*` and `ctrl=*`.
+    - Preserved fixed standard audio mode (`MM6_AUDIO_MODE=alsa`).
+  - `run-game.sh`:
+    - Removed `MM6_GAME_RESOLUTION` dynamic patching of `ddraw.ini` (`ddraw.ini` stays fixed at 640x480 as mandated by AGENTS.md).
+    - Removed `MM6_SWAP_AB` button inversion logic in `controls.gptk`.
+  - `tests/test_start_menu.py`:
+    - Updated tests to assert 3-row Options navigation (`PERF OVERLAY`, `CONTROLLER SETUP`, `BACK`), removing unused tests.
+- **Validation:**
+  - 92/92 tests passing (`python -B -m unittest discover -s tests`).
+  - Layout tests (`test_layout.py`) 7/7 passing; exact release allowlist verified.
+  - Shell syntax (`bash -n`) verified for all scripts.
+- **Console redeployment (user-authorized):**
+  - Pre-deployment backup created at `/roms2/ports/mm6-deploy-backup-20261118_134717`.
+  - Deployed updated `start_menu.py`, `menu_x11.py`, `weston-session.sh`, `run-game.sh`.
+  - Remote verification: `bash -n` PASS, `python3 -m py_compile` PASS, permissions `0755`.
+  - Pre/post gamedata & saves inventory: all 55 items verified 100% bit-identical and untouched.
+  - No game launched on console; no Git operations performed.
+
+
+## 2026-11-18 — Fixed timeout run_as_user invocation in weston-session.sh and redeployed
+
+- **User report:** "Dont work, check logs and fix".
+- **Log inspection:**
+  - Checked `/roms2/ports/mm6/weston-session.log` on console.
+  - Root cause: `timeout: failed to run command ‘run_as_user’: No such file or directory` at line 186 in `weston-session.sh`.
+  - Cause: `timeout` expects an executable binary, but `run_as_user` is a shell function. `timeout` failed to invoke it via `execvp`, triggering `exit 2` before `start_menu.py` could run.
+- **Fix in `sdcard/ports/mm6/scripts/weston-session.sh`:**
+  - Replaced line 186 with explicit user check wrapping `runuser` inside `timeout` matching Project Diablo 2 architecture:
+    ```bash
+    if [[ "${MM6_USER:-}" != "root" && $(id -u) == 0 ]] && command -v runuser >/dev/null 2>&1; then
+      timeout --kill-after=5 35 runuser -u "$MM6_USER" --preserve-environment -- python3 -B "$MM6_PORT/scripts/x11_probe.py" || exit 2
+    else
+      timeout --kill-after=5 35 python3 -B "$MM6_PORT/scripts/x11_probe.py" || exit 2
+    fi
+    ```
+- **Validation:**
+  - 93/93 tests passing (`python -B -m unittest discover -s tests`).
+  - Shell syntax (`bash -n`) and LF line endings verified.
+- **Console redeployment:**
+  - Pre-deployment backup created at `/roms2/ports/mm6-deploy-backup-20261118_122500`.
+  - Uploaded, staged, and deployed updated `weston-session.sh` (SHA-256: `ca48410a21a4e727d9047d4f6cea1bca72d1fa1c9c12e2b63ed2ea22c49ac230`).
+  - Remote verification: `bash -n` PASS, `python3 -m py_compile` PASS, permissions `0755`.
+  - Pre/post gamedata & save inventory: all 55 items verified 100% bit-identical and untouched.
+  - No game launched on console; no Git operations performed.
+- **User-only pending:**
+  - Launch "Might and Magic VI" from EmulationStation to verify menu display and operation.
+
+
+## 2026-11-18 — DEPLOYED Project Diablo 2 parity update to console (user-authorized)
+
+- **Request:** Deploy the updated MM6 port files to the R36S console (`192.168.50.136`).
+- **Pre-deployment checks:**
+  - Ran unit and synthetic test suite: 93/93 passed (`python -B -m unittest discover -s tests`).
+  - Verified local shell syntax (`bash -n`) and LF line endings on all 5 files.
+  - Verified console state: IDLE (no MM6, Weston, Wine, or Box86 processes running).
+  - Pre-deployment snapshot: 55 files in remote `gamedata/` (including 5 save files).
+- **Console backup:**
+  - Remote backup created at `/roms2/ports/mm6-deploy-backup-20261118_120522`.
+  - All 5 prior target files backed up with their original hashes in `inventory.json`.
+- **Files deployed (via PuTTY pscp to `/roms2/ports/`):**
+  - `Might and Magic VI.sh` (SHA-256: `8bffd587ec1c9bb7f5da7c2ad50d6602163e9257250e6dbd825be66b3bab2143`)
+  - `mm6/scripts/menu_x11.py` (SHA-256: `b3cb2af44faa21898744b5f1558397f8f17816414b4016f8238aa55fe8db612f`)
+  - `mm6/scripts/run-game.sh` (SHA-256: `1a09403fa2151d3bc2e64e9040ce7bb2badc7535957af605c076fe091ad3e015`)
+  - `mm6/scripts/start_menu.py` (SHA-256: `27d4b31d7f385bd6306129bd299ffbee84a42a8d8d19b7c2eadfac77be9f419c`)
+  - `mm6/scripts/weston-session.sh` (SHA-256: `c393d622067b4065460a2286139332c8fe945594dbbf1d20a4cfdd90d6fd54e7`)
+- **Remote validation & verification:**
+  - Remote SHA-256 checksums of deployed files match local checksums bit-for-bit.
+  - Remote `bash -n` syntax check passed cleanly for all 3 shell scripts.
+  - Remote `python3 -m py_compile` passed cleanly for both python scripts.
+  - Remote file permissions set to executable (`0755`).
+  - Post-deployment integrity: all 55 `gamedata/` and save files (`Saves/` [3 files] and `Saves.bak-1823/` [2 files]) are 100% bit-identical and untouched.
+  - No game was launched; no Git operations performed; original `C:\Games\Might and Magic 6` untouched.
+- **User-only pending:**
+  - Launch "Might and Magic VI" from EmulationStation on the R36S console.
+  - Test menu navigation (`OPTIONS`, `CONTROLLER SETUP`), settings persistence, Swap A/B, and game launch.
+
+
+## 2026-11-18 — Implemented Project Diablo 2 parity features across MM6 launcher and scripts
+
+- **Request:** Update the MM6 port to incorporate the improvements and architectural features from Project Diablo 2:
+  1. Menu structure like in Project Diablo 2 port (nested Options and Controller submenus).
+  2. Multiple device resolutions (panel detection, dynamic scaling, centering, and native `ddraw.ini` resolution support).
+  3. Launcher configuration saves (portable `$PORT/config/settings.json` and `controller.json`).
+  4. Knulli OS support (root execution check bypass, `/userdata` detection, Pipewire-pulse audio routing without `alsa-legacy-armhf`, volume sync).
+  5. Game files verification before launcher (already present, verified intact).
+  6. Multiple device controllers (multi-pad selection, in-menu controller mode cycling, interactive 21-step button calibration wizard).
+- **Files changed:**
+  - `sdcard/ports/Might and Magic VI.sh`:
+    - Added Knulli/Batocera detection (`/userdata/system`, `knulli.conf`, `batocera.conf`) allowing execution under single-user `root`.
+    - Added display panel resolution discovery (`DISPLAY_WIDTH`x`DISPLAY_HEIGHT`, `/sys/class/drm/card*-*/modes`, Framebuffer virtual size) with fallback to 640x480.
+    - Forwarded `MM6_DISPLAY_RESOLUTION` and `MM6_IS_KNULLI` into private unshare session.
+  - `sdcard/ports/mm6/scripts/weston-session.sh`:
+    - Added `run_as_user()` helper to execute commands directly when running as `root` under Knulli/Batocera.
+    - Validated and exported `MM6_DISPLAY_RESOLUTION` and `CRUSTY_RESOLUTION`.
+    - Added `HDMI-A-1` and `eDP-1` outputs to `weston.ini` alongside `DSI-1` and `DPI-1`.
+    - Updated menu command execution and token parsing for `audio=... fps=... res=... swap_ab=... ctrl=...`.
+    - Exported and forwarded `MM6_GAME_RESOLUTION`, `MM6_SWAP_AB`, `MM6_CONTROLLER_MODE`, `MM6_DISPLAY_RESOLUTION`.
+  - `sdcard/ports/mm6/scripts/run-game.sh`:
+    - Added Knulli OS & Pipewire-pulse socket detection (`/var/run/pulse/native`). Skips `alsa-legacy-armhf` on Knulli (avoiding time32 ARMHF crashes on modern 64-bit systems), points `ALSA_PLUGIN_DIR` to `/usr/lib32/alsa-lib`, generates pulse `alsa-mm6.conf`, and skips RK817 `amixer` volume override.
+    - Added dynamic resolution patching for `$MM6_GAME_STAGE/ddraw.ini` when `MM6_GAME_RESOLUTION == "native"`.
+    - Added Swap A/B support: dynamically inverts face buttons in volatile `$MM6_WORK/controls.gptk` for `gptokeyb` when `MM6_SWAP_AB == "1"`.
+  - `sdcard/ports/mm6/scripts/start_menu.py`:
+    - Implemented full multi-screen state machine (`main`, `options`, `controller`, `calibrate`).
+    - Main Screen: `START GAME`, `OPTIONS`, `EXIT TO SYSTEM`.
+    - Options Submenu: `AUDIO` (`alsa`/`alsa_safe`/`disabled`), `RESOLUTION` (`640x480`/`native`), `PERF OVERLAY` (0..4), `SWAP A/B` (`OFF`/`ON`), `CONTROLLER SETUP`, `BACK`.
+    - Controller Submenu: `MODE` (`AUTO`/`R36S`/`RETROGAME`/`RG35XX-H`/`MANUAL`), `ASSIGN BUTTONS` (active when manual), `BACK`.
+    - Calibrate Screen: Interactive 21-step button & stick calibration wizard with 5-second countdown timer, stick thresholding, and cancel chord (Select+Start held 0.4s).
+    - Portable settings persistence: Saves to `$MM6_PORT/config/settings.json` (`schema_version: 1`, `profile: "gdi"`, `swap_ab`, `game_resolution`, `perf_overlay`, `audio`) and `config/controller.json`. Preserves legacy `menu.conf` fallback.
+    - Added font glyph `+` for calibration labels.
+  - `sdcard/ports/mm6/scripts/menu_x11.py`:
+    - Added `_setup_screen_size(data)` extracting root window dimensions from X11 setup response.
+    - Added `_layout_params()` for dynamic scaling and centering across physical screen dimensions (480x320, 640x480, 720x720, 1280x720, etc.).
+    - Implemented rendering for all screens (`main`, `options`, `controller`, `calibrate`) with MM6 gothic color scheme.
+    - Fixed `_request` length packing to properly pad body and compute units (`1 + len(body) // 4`).
+  - `tools/simulate_fresh_install.py`:
+    - Added `config/settings.json`, `config/controller.json`, and `config/custom_pad.json` to backed-up reset targets.
+  - `tests/test_start_menu.py`:
+    - Comprehensive test coverage for all screens, navigation, settings serialization, controller mode cycling, calibration wizard state, and font integrity. Isolated config writes in `setUp`/`tearDown`.
+  - `tests/test_menu_x11.py`:
+    - Added mock X11 server tests covering setup body parsing, screen size detection, layout calculations across resolutions, and rendering all screens within window bounds.
+- **Validation:**
+  - 93/93 tests passing (`python -B -m unittest discover -s tests`).
+  - Layout tests (`test_layout.py`) 7/7 passing, validating exact release allowlist in `release-files.json` and absence of ephemeral/cache files in `sdcard/ports/`.
+  - Shell syntax checks (`bash -n`) and static syntax tests (`test_static_syntax.py`) passing.
+  - Fresh install simulator tests (`test_fresh_install.py`) passing with verified save preservation.
+- **Console / Git Operations:**
+  - Original game assets at `C:\Games\Might and Magic 6` untouched.
+  - No remote console deployment performed (awaiting user request).
+  - No Git operations (`commit`, `push`, etc.) performed.
+- **User-only pending:**
+  - User may copy or authorize deployment to test new menu navigation, native resolution, Swap A/B, and controller calibration directly on the R36S console.
+
+## 2026-11-18 — Audit of Project Diablo 2 feature parity
+
+- **Request:** Check whether the MM6 port has new features introduced in Project Diablo 2:
+  1. Menu structure like in Project Diablo 2 port (especially options submenu).
+  2. Multiple device resolutions.
+  3. Launcher configuration saves.
+  4. Knulli OS support introduced in Project Diablo 2.
+  5. Game files verification before launcher.
+  6. Multiple device controllers.
+- **Audit findings:**
+  1. **Menu structure (Options submenu): MISSING.** MM6 currently has a flat 3-row menu (`start_menu.py` / `menu_x11.py`) with rows `[PERF OVERLAY, START GAME, CANCEL]`. It lacks PD2's screen state machine (`main`, `options`, `controller`, `calibrate`), Options submenu, and nested navigation.
+  2. **Multiple device resolutions: MISSING.** MM6 hardcodes `640x480` in `weston-session.sh` (`CRUSTY_RESOLUTION=640x480`), `menu_x11.py` (`WIDTH, HEIGHT = 640, 480`), and `ddraw.ini`. It lacks PD2's dynamic physical panel detection (`DISPLAY_WIDTH`x`DISPLAY_HEIGHT`, DRM modes, framebuffer size in `private-launcher.sh`) and X11 setup auto-scaling (`_setup_screen_size`, `_layout_params` in `menu_x11.py`).
+  3. **Launcher configuration saves: PARTIALLY IMPLEMENTED (Legacy format in wrong path).** MM6 saves only `fps` to a flat text file in OS home (`$MM6_STATE/menu.conf` -> `~/.local/share/mm6-r36s/menu.conf`). It lacks PD2's portable SD card `config/settings.json` schema (`schema_version`, `profile`, `swap_ab`, `game_resolution`, `perf_overlay`), atomic json persistence via `--save-settings`, and separate controller settings.
+  4. **Knulli OS support: MISSING.** MM6 launcher (`Might and Magic VI.sh`) unconditionally refuses root execution (`id -u == 0`), which immediately blocks Knulli/Batocera. MM6 also lacks Knulli OS detection (`/userdata/system`), Pipewire-pulse audio routing/fallback, and Batocera/Knulli audio volume synchronization.
+  5. **Game files verification before launcher: PRESENT AND VERIFIED.** Fully implemented on 2026-11-10 in `Might and Magic VI.sh` (lines 68-116). Scans `gamedata/` for `MM6.exe` (case-tolerant), prints diagnostic on-screen ANSI banner to `$target_tty`, pauses 7s, calls `pm_finish`, and exits 1 before storage/Weston initialization. Verified with synthetic unit tests (89/89 tests passing).
+  6. **Multiple device controllers: PARTIALLY IMPLEMENTED.** Low-level device discovery (`PORTMASTER_PAD_IDS`, `PORTMASTER_PAD_NAMES`, `PORTMASTER_BY_PATH`, `PadReader`) and PortMaster `gptokeyb` integration with `SDL_GAMECONTROLLERCONFIG_FILE` are present. However, the launcher menu lacks PD2's Controller Mode selection (`AUTO`/`R36S`/`RETROGAME`/`RG35XX-H`/`MANUAL`), Controller Submenu, and interactive calibration wizard (`calibrate`).
+- **Validation:** 89/89 unit and synthetic tests passed in `tests/`. No runtime or payload files modified. No console deployment or Git operations performed.
+
+
+
 ## 2026-11-11 — Fixed overlapping title after banner deployment
 
 - **User result/request:** two overlapping logos after deploying the new cover. Cause: banner contains the title, but the existing EmulationStation marquee still overlays a second title. Reference Gothic II/Rebellion entries have no marquee. Do not preserve a visible separate marquee when deploying a titled banner to this theme.

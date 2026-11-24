@@ -108,13 +108,23 @@ def _setup(data):
     return base, mask, maximum, low, high, chosen
 
 
+def _setup_screen_size(data):
+    """Extract root screen width/height from a validated X11 setup response."""
+    vendor_len = struct.unpack_from('<H', data, 16)[0]
+    formats = data[21]
+    pos = 32 + ((vendor_len + 3) & ~3) + formats * 8
+    return struct.unpack_from('<HH', data, pos + 20)
+
+
 class Screen:
-    def __init__(self, font, labels=None, subtitle='R36S PORT 1.0-TEST.1'):
+    def __init__(self, font, labels=None, subtitle='R36S PORT'):
         self.socket = None
         self.window = self.gc = self.pixmap = None
+        self.width, self.height = WIDTH, HEIGHT
         self.font = dict(font)
-        self.labels = tuple(labels) if labels else ()
-        self.subtitle = str(subtitle).upper()[:WIDTH // 18]
+        self.labels = tuple(labels) if labels is not None else ()
+        self._raw_subtitle = str(subtitle).upper()
+        self.subtitle = self._raw_subtitle[:WIDTH // 18]
         self._buffer = bytearray()
         self._sequence = 0
         self._menu = None
@@ -125,7 +135,7 @@ class Screen:
         self._mapped = self._exposed = False
         self._pending = []
         if ' ' not in self.font:
-            raise ValueError('space glyph required')
+            raise ValueError('a space glyph required')
         for glyph in self.font.values():
             if not isinstance(glyph, str) or len(glyph) != 14:
                 raise ValueError('font must contain seven hex rows')
@@ -155,7 +165,12 @@ class Screen:
                 raise MenuDisplayError('auth_failed')
             if status != 1 or major != 11 or minor != 0 or units < 8:
                 raise MenuDisplayError('setup_invalid')
-            setup = _setup(self._receive(units * 4, deadline))
+            setup_data = self._receive(units * 4, deadline)
+            setup = _setup(setup_data)
+            self.width, self.height = _setup_screen_size(setup_data)
+            _, compact, px = self._layout_params()
+            max_sub = (self.width - 24) // (6 * px) if compact else self.width // (6 * px)
+            self.subtitle = self._raw_subtitle[:max(1, max_sub)]
             base, mask, self.maximum, self.low, self.high, root = setup
             self.root, self.colormap, self.visual, self.depth, self.masks = root
             bit1 = mask & -mask
@@ -168,13 +183,13 @@ class Screen:
             # Managed InputOutput window: override_redirect is deliberately absent.
             event_mask = 1 | 2 | (1 << 15) | (1 << 16) | (1 << 17)
             self._request(1, self.depth, struct.pack('<IIhhHHHHIIIII', self.window, self.root,
-                          0, 0, WIDTH, HEIGHT, 0, 1, self.visual,
+                          0, 0, self.width, self.height, 0, 1, self.visual,
                           2 | 2048 | 8192, self._pixel((12, 16, 24)), event_mask, self.colormap), deadline)
             self._property(39, b'Might and Magic VI', deadline)  # WM_NAME / STRING
             self._property(67, b'MM6.exe\0MM6.exe\0', deadline)  # WM_CLASS
             # Compose off-screen at the window's depth; the same GC can serve
             # both drawables. graphics_exposures=False avoids CopyArea events.
-            self._request(53, self.depth, struct.pack('<IIHH', self.pixmap, self.window, WIDTH, HEIGHT), deadline)
+            self._request(53, self.depth, struct.pack('<IIHH', self.pixmap, self.window, self.width, self.height), deadline)
             self._request(55, 0, struct.pack('<IIIII', self.gc, self.window, 4 | 65536, 0, 0), deadline)
             self._request(8, 0, struct.pack('<I', self.window), deadline)
             self._roundtrip(deadline)
@@ -188,62 +203,67 @@ class Screen:
             reply = self._reply(44, b'', deadline)
             if len(reply) != 40:
                 raise MenuDisplayError('protocol_error')
-            self._held.update(code for code in range(256) if reply[8 + code // 8] & (1 << (code % 8)))
+            mask = reply[8:]
+            for code, action in self._keys.items():
+                if action == 'accept' and code < len(mask) * 8 and (mask[code // 8] & (1 << (code % 8))):
+                    self._held.add(code)
+                    self._release = action
             self._initializing = False
-        except MenuDisplayError:
+        except (MenuDisplayError, socket.error):
             self.close()
             raise
-        except OSError:
+        except Exception:
             self.close()
             raise MenuDisplayError(stage) from None
-        except BaseException:
-            self.close()
-            raise
 
-    @staticmethod
-    def _remaining(deadline):
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
+    def _remaining(self, deadline):
+        rem = deadline - time.monotonic()
+        if rem <= 0:
             raise MenuDisplayError('timeout')
-        return remaining
+        return rem
 
     def _send(self, data, deadline):
-        self.socket.settimeout(self._remaining(deadline))
-        try:
-            self.socket.sendall(data)
-        except TimeoutError:
-            raise MenuDisplayError('timeout') from None
-        except OSError:
-            raise MenuDisplayError('disconnected') from None
+        total = 0
+        while total < len(data):
+            self.socket.settimeout(self._remaining(deadline))
+            sent = self.socket.send(data[total:])
+            if not sent:
+                raise MenuDisplayError('disconnected')
+            total += sent
 
     def _receive(self, count, deadline):
-        if count > MAX_FRAME:
-            raise MenuDisplayError('protocol_error')
-        while len(self._buffer) < count:
+        chunks = []
+        received = 0
+        while received < count:
             self.socket.settimeout(self._remaining(deadline))
-            try:
-                chunk = self.socket.recv(min(65536, count - len(self._buffer)))
-            except TimeoutError:
-                raise MenuDisplayError('timeout') from None
-            except OSError:
-                raise MenuDisplayError('disconnected') from None
+            chunk = self.socket.recv(count - received)
+            if not chunk:
+                raise MenuDisplayError('disconnected')
+            chunks.append(chunk)
+            received += len(chunk)
+        return b''.join(chunks)
+
+    def _frame(self, deadline):
+        while len(self._buffer) < 32:
+            self.socket.settimeout(self._remaining(deadline))
+            chunk = self.socket.recv(4096)
             if not chunk:
                 raise MenuDisplayError('disconnected')
             self._buffer.extend(chunk)
-        result = bytes(self._buffer[:count])
-        del self._buffer[:count]
-        return result
-
-    def _frame(self, deadline):
-        header = self._receive(32, deadline)
-        kind = header[0] & 127
-        if kind == 0:
+        size = 32
+        if self._buffer[0] == 1:
+            size += struct.unpack_from('<I', self._buffer, 4)[0] * 4
+        if size > MAX_FRAME:
             raise MenuDisplayError('protocol_error')
-        # GenericEvent also carries a length, unlike core fixed-size events.
-        units = struct.unpack_from('<I', header, 4)[0] if kind in (1, 35) else 0
-        if units > (MAX_FRAME - 32) // 4:
-            raise MenuDisplayError('protocol_error')
-        return header + self._receive(units * 4, deadline)
+        while len(self._buffer) < size:
+            self.socket.settimeout(self._remaining(deadline))
+            chunk = self.socket.recv(min(4096, size - len(self._buffer)))
+            if not chunk:
+                raise MenuDisplayError('disconnected')
+            self._buffer.extend(chunk)
+        frame = bytes(self._buffer[:size])
+        del self._buffer[:size]
+        return frame
 
     def _request(self, opcode, detail, body, deadline):
         body = _pad(body)
@@ -255,69 +275,62 @@ class Screen:
         return self._sequence
 
     def _reply(self, opcode, body, deadline):
-        sequence = self._request(opcode, 0, body, deadline)
+        self._request(opcode, 0, body, deadline)
+        seq = self._sequence
         for _ in range(MAX_EVENTS):
             frame = self._frame(deadline)
-            if frame[0] == 1:
-                if struct.unpack_from('<H', frame, 2)[0] != sequence:
-                    raise MenuDisplayError('protocol_error')
+            kind = frame[0]
+            if kind == 1 and struct.unpack_from('<H', frame, 2)[0] == seq:
                 return frame
+            if kind == 0 and struct.unpack_from('<H', frame, 2)[0] == seq:
+                raise MenuDisplayError('protocol_error')
             self._event(frame)
         raise MenuDisplayError('protocol_error')
 
     def _roundtrip(self, deadline):
-        self._reply(43, b'', deadline)  # GetInputFocus: flush/check preceding void requests.
+        # Roundtrip forces server synchronization, catching errors synchronously.
+        self._reply(43, b'', deadline)
 
-    def _property(self, atom, value, deadline):
-        self._request(18, 0, struct.pack('<IIIB3xI', self.window, atom, 31, 8, len(value)) + value, deadline)
+    def _property(self, prop, value, deadline):
+        body = struct.pack('<IIBB2xII', self.window, prop, 31, 8, len(value), len(value))
+        self._request(18, 0, body + _pad(value), deadline)
 
     def _keyboard(self, deadline):
-        count = self.high - self.low + 1
-        reply = self._reply(101, struct.pack('<BB2x', self.low, count), deadline)
+        reply = self._reply(101, struct.pack('<BB2x', self.low, self.high - self.low + 1), deadline)
         per = reply[1]
-        if not per or len(reply) != 32 + count * per * 4:
-            raise MenuDisplayError('protocol_error')
         keys = {}
-        for index in range(count):
-            symbols = struct.unpack_from('<' + 'I' * per, reply, 32 + index * per * 4)
-            actions = {KEYSYMS[symbol] for symbol in symbols if symbol in KEYSYMS}
-            if len(actions) == 1:
-                keys[self.low + index] = actions.pop()
+        for code, sym in enumerate(struct.iter_unpack('<%sI' % per, reply[32:]), self.low):
+            for ks in sym[:2]:
+                if ks in KEYSYMS:
+                    keys[code] = KEYSYMS[ks]
+                    break
         self._keys = keys
 
     def _event(self, frame):
-        kind = frame[0] & 127
-        if frame[0] & 128:  # Do not accept synthetic key/map events as proof.
-            return
-        # CORE autorepeat is a release/press pair with the same server time.
-        # Delay the release until the next event so a held Enter never re-arms
-        # from autorepeat (including a pair split across actions() calls).
-        if self._release is not None and kind in (2, 3) and struct.unpack_from('<I', frame, 12)[0] == self.window:
-            code, stamp = self._release
-            self._release = None
-            if kind == 2 and frame[1] == code and struct.unpack_from('<I', frame, 4)[0] == stamp:
-                return
-            self._held.discard(code)
-        if kind == 19 and struct.unpack_from('<I', frame, 8)[0] == self.window:
-            self._mapped = True
-        elif kind == 12 and struct.unpack_from('<I', frame, 4)[0] == self.window:
-            self._exposed = True
-            if self._menu is not None and not self._initializing:
-                self._repaint = True
-        elif kind in (17, 18) and struct.unpack_from('<I', frame, 8)[0] == self.window:
-            raise MenuDisplayError('not_visible')
-        elif kind in (2, 3) and struct.unpack_from('<I', frame, 12)[0] == self.window:
+        kind = frame[0] & 0x7f
+        if kind == 12:  # Expose
+            if struct.unpack_from('<I', frame, 4)[0] == self.window:
+                self._exposed = True
+                if not self._initializing:
+                    self._repaint = True
+        elif kind == 19:  # MapNotify
+            if struct.unpack_from('<I', frame, 8)[0] == self.window:
+                self._mapped = True
+        elif kind == 2:  # KeyPress
             code = frame[1]
-            if kind == 3:
-                self._release = (code, struct.unpack_from('<I', frame, 4)[0])
-            else:
-                if not self._initializing and code not in self._held and code in self._keys:
-                    if len(self._pending) >= MAX_EVENTS:
-                        raise MenuDisplayError('protocol_error')
-                    self._pending.append(self._keys[code])
+            if code in self._keys and code not in self._held:
                 self._held.add(code)
-        elif kind == 34 and frame[4] == 1:
-            self._remap = True
+                action = self._keys[code]
+                if not self._initializing and (action != self._release or action not in ('accept', 'cancel')):
+                    self._pending.append(action)
+        elif kind == 3:  # KeyRelease
+            code = frame[1]
+            self._held.discard(code)
+            if code in self._keys and self._keys[code] == self._release:
+                self._release = None
+        elif kind == 34:  # MappingNotify
+            if not self._initializing:
+                self._remap = True
 
     def _pixel(self, rgb):
         result = 0
@@ -325,6 +338,14 @@ class Screen:
             bit = mask & -mask
             result |= ((component * (mask // bit) + 127) // 255) * bit
         return result
+
+    def _layout_params(self):
+        """Return (scale, compact, px) matching the active X11 screen dimensions."""
+        if self.width >= WIDTH and self.height >= HEIGHT:
+            scale = 2 if (self.width >= WIDTH * 2 and self.height >= HEIGHT * 2) else 1
+            return scale, False, 3 * scale
+        px = 2 if (self.width >= 440 and self.height >= 300) else 1
+        return 1, True, px
 
     def _rectangles(self, rectangles, color, deadline):
         if not rectangles:
@@ -334,116 +355,213 @@ class Screen:
         for start in range(0, len(rectangles), batch):
             body = bytearray(struct.pack('<II', self.pixmap, self.gc))
             for x, y, width, height in rectangles[start:start + batch]:
-                if x < 0 or y < 0 or width <= 0 or height <= 0 or x + width > WIDTH or y + height > HEIGHT:
+                if x < 0 or y < 0 or width <= 0 or height <= 0 or x + width > self.width or y + height > self.height:
                     raise ValueError('rectangle outside menu')
                 body.extend(struct.pack('<hhHH', x, y, width, height))
             self._request(70, 0, body, deadline)
 
-    def _text(self, x, y, text, color, deadline):
+    def _text(self, x, y, text, color, deadline, clip=None, px_size=3):
         rectangles = []
+        adv = 6 * px_size
         for char in text:
-            glyph = self.font.get(char, self.font[' '])
+            glyph = self.font.get(char, self.font.get(' ', '00000000000000'))
             for row in range(7):
                 bits = int(glyph[row * 2:row * 2 + 2], 16)
                 for col in range(5):
-                    px, py = x + col * 3, y + row * 3
-                    if bits & (1 << (4 - col)) and 0 <= px < WIDTH and 0 <= py < HEIGHT:
-                        rectangles.append((px, py, min(3, WIDTH - px), min(3, HEIGHT - py)))
-            x += 18
+                    if bits & (1 << (4 - col)):
+                        px = x + col * px_size
+                        py = y + row * px_size
+                        if 0 <= px < self.width and 0 <= py < self.height:
+                            if clip is None or (clip[0] <= px and px + px_size <= clip[1]):
+                                rectangles.append((px, py, min(px_size, self.width - px), min(px_size, self.height - py)))
+            x += adv
         self._rectangles(rectangles, color, deadline)
 
     def draw(self, menu):
         if self.socket is None:
             raise MenuDisplayError('protocol_error')
-        if menu.row not in range(3):
-            raise ValueError('invalid menu selection')
         self._menu = menu
         self._repaint = False
         deadline = time.monotonic() + TIMEOUT
 
-        # Gothic dark charcoal background
-        self._rectangles([(0, 0, WIDTH, HEIGHT)], (12, 10, 10), deadline)
+        screen_type = getattr(menu, 'screen', 'main')
+        scale, compact, px = self._layout_params()
+        adv = 6 * px
 
-        # Outer decorative frame (burnished gold)
-        gold_frame = (140, 105, 35)
-        self._rectangles([
-            (6, 6, 628, 2),
-            (6, 472, 628, 2),
-            (6, 6, 2, 468),
-            (632, 6, 2, 468),
-        ], gold_frame, deadline)
+        def draw_text(tx, ty, text, color, clip=None):
+            self._text(tx, ty, text, color, deadline, clip=clip, px_size=px)
 
-        # Inner decorative frame (deep royal blue / crimson)
-        crimson_frame = (25, 45, 95)
-        self._rectangles([
-            (12, 12, 616, 1),
-            (12, 467, 616, 1),
-            (12, 12, 1, 456),
-            (627, 12, 1, 456),
-        ], crimson_frame, deadline)
+        if screen_type == 'main':
+            rows = (
+                'START GAME',
+                'OPTIONS',
+                'EXIT TO SYSTEM',
+            )
+            sub = self.subtitle
+        elif screen_type == 'options':
+            overlay_lbl = getattr(menu, 'overlay_label', 'OFF')
+            rows = (
+                'PERF OVERLAY: ' + overlay_lbl,
+                'CONTROLLER SETUP',
+                'BACK',
+            )
+            sub = 'OPTIONS'
+        elif screen_type == 'controller':
+            mode_lbl = getattr(menu, 'controller_mode_label', 'AUTO')
+            rows = (
+                'MODE: ' + mode_lbl,
+                'ASSIGN BUTTONS',
+                'BACK',
+            )
+            sub = 'CONTROLLER SETUP'
+        elif screen_type == 'calibrate':
+            target_lbl = getattr(menu, 'calib_target_label', 'BUTTON')
+            rem = getattr(menu, 'calib_seconds_left', 5)
+            step_idx = getattr(menu, 'calib_step', 0) + 1
+            step_tot = getattr(menu, 'calib_total_steps', 21)
+            held = getattr(menu, 'calib_held_code', None) is not None
+            is_stick = 'STICK' in target_lbl
+            if held:
+                prompt = 'RELEASE STICK' if is_stick else 'RELEASE BUTTON'
+            else:
+                prompt = ('PUSH: ' if is_stick else 'PRESS: ') + target_lbl
+            rows = (
+                prompt,
+                'TIMEOUT: ' + str(rem) + 'S - WAIT TO SKIP',
+                'STEP ' + str(step_idx) + ' OF ' + str(step_tot),
+            )
+            sub = 'CONTROLLER CALIBRATION'
+        else:
+            raise ValueError('invalid menu screen')
+
+        if menu.row not in range(len(rows)):
+            raise ValueError('invalid menu selection')
+
+        # Background
+        self._rectangles([(0, 0, self.width, self.height)], (12, 10, 10), deadline)
+
+        if not compact:
+            ox = (self.width - WIDTH * scale) // 2
+            oy = (self.height - HEIGHT * scale) // 2
+            title_x = ox + (WIDTH * scale - len('MIGHT AND MAGIC VI') * adv) // 2
+            title_y = oy + 26 * scale
+            sub_x = ox + (WIDTH * scale - len(sub) * adv) // 2
+            sub_y = oy + 60 * scale
+            div_x, div_w = ox + 40 * scale, 560 * scale
+            h_div1_y, h_div2_y = oy + 94 * scale, oy + 97 * scale
+            box_x, box_w, box_h = ox + 34 * scale, 572 * scale, 32 * scale
+            box_pad_y = 4 * scale
+            row_x = ox + 46 * scale
+            row_y0 = oy + (130 if len(rows) <= 3 else 102) * scale
+            row_step = (58 if len(rows) <= 3 else (46 if len(rows) <= 5 else 36)) * scale
+            f_div1_y, f_div2_y = oy + 330 * scale, oy + 332 * scale
+            footer_ys = (oy + 348 * scale, oy + 382 * scale, oy + 416 * scale)
+            border_t = 2 * scale
+
+            # Outer decorative frame (burnished gold)
+            self._rectangles([
+                (ox + 6 * scale, oy + 6 * scale, (WIDTH - 12) * scale, border_t),
+                (ox + 6 * scale, oy + (HEIGHT - 8) * scale, (WIDTH - 12) * scale, border_t),
+                (ox + 6 * scale, oy + 6 * scale, border_t, (HEIGHT - 12) * scale),
+                (ox + (WIDTH - 8) * scale, oy + 6 * scale, border_t, (HEIGHT - 12) * scale),
+            ], (140, 105, 35), deadline)
+
+            # Inner decorative frame (deep royal blue)
+            self._rectangles([
+                (ox + 12 * scale, oy + 12 * scale, (WIDTH - 24) * scale, 1),
+                (ox + 12 * scale, oy + (HEIGHT - 13) * scale, (WIDTH - 24) * scale, 1),
+                (ox + 12 * scale, oy + 12 * scale, 1, (HEIGHT - 24) * scale),
+                (ox + (WIDTH - 13) * scale, oy + 12 * scale, 1, (HEIGHT - 24) * scale),
+            ], (25, 45, 95), deadline)
+        else:
+            title_x = max(16, (self.width - len('MIGHT AND MAGIC VI') * adv) // 2)
+            title_y = 18 if px == 2 else 12
+            sub_x = max(16, (self.width - len(sub) * adv) // 2)
+            sub_y = title_y + 7 * px + (6 if px == 2 else 4)
+            div_x, div_w = 24, self.width - 48
+            h_div1_y = sub_y + 7 * px + (6 if px == 2 else 4)
+            h_div2_y = h_div1_y + 3
+            footer_line_h = 7 * px + (6 if px == 2 else 4)
+            footer_ys = tuple(self.height - 18 - (3 - idx) * footer_line_h for idx in range(3))
+            f_div1_y = footer_ys[0] - 10
+            f_div2_y = f_div1_y + 2
+            row_y0 = h_div2_y + (10 if px == 2 else 6)
+            row_step = max(7 * px + 6, (f_div1_y - row_y0 - 4) // max(1, len(rows)))
+            box_x = 18
+            box_w = self.width - 36
+            box_pad_y = 3 if px == 2 else 2
+            box_h = 7 * px + box_pad_y * 2
+            row_x = box_x + 8
+            border_t = 1
 
         # Header titles
-        self._text(158, 26, 'MIGHT AND MAGIC VI', (235, 195, 60), deadline)
-        self._text((WIDTH - len(self.subtitle) * 18) // 2, 60, self.subtitle, (120, 175, 235), deadline)
+        draw_text(title_x, title_y, 'MIGHT AND MAGIC VI', (235, 195, 60))
+        draw_text(sub_x, sub_y, sub, (120, 175, 235))
 
         # Decorative header divider lines
-        self._rectangles([(40, 94, 560, 2)], (160, 125, 45), deadline)
-        self._rectangles([(40, 97, 560, 1)], (25, 45, 95), deadline)
+        self._rectangles([(div_x, h_div1_y, div_w, 2 if not compact else 1)], (160, 125, 45), deadline)
+        self._rectangles([(div_x, h_div2_y, div_w, 1)], (25, 45, 95), deadline)
 
-        overlay_levels = ('OFF', 'LEVEL 1', 'LEVEL 2', 'LEVEL 3', 'LEVEL 4')
-        fps_idx = getattr(menu, 'fps_level', 0)
-        if isinstance(fps_idx, bool):
-            fps_idx = 1 if fps_idx else 0
-        elif not isinstance(fps_idx, int) or fps_idx < 0 or fps_idx >= len(overlay_levels):
-            fps_idx = 0
-        overlay_text = overlay_levels[fps_idx]
-        rows = (
-            'PERF OVERLAY: ' + overlay_text,
-            'START GAME',
-            'EXIT TO SYSTEM',
-        )
-
-        # Highlight background box for selected row
-        sel_y = 140 + 58 * menu.row
-        self._rectangles([(34, sel_y - 4, 572, 32)], (18, 28, 54), deadline)
-        self._rectangles([
-            (34, sel_y - 4, 572, 2),
-            (34, sel_y + 26, 572, 2),
-            (34, sel_y - 4, 2, 32),
-            (604, sel_y - 4, 2, 32),
-        ], (210, 170, 60), deadline)
+        # Highlight background box for selected row (skip on calibrate screen)
+        if screen_type != 'calibrate':
+            sel_y = row_y0 + row_step * menu.row
+            self._rectangles([(box_x, sel_y - box_pad_y, box_w, box_h)], (18, 28, 54), deadline)
+            self._rectangles([
+                (box_x, sel_y - box_pad_y, box_w, border_t),
+                (box_x, sel_y - box_pad_y + box_h - border_t, box_w, border_t),
+                (box_x, sel_y - box_pad_y, border_t, box_h),
+                (box_x + box_w - border_t, sel_y - box_pad_y, border_t, box_h),
+            ], (210, 170, 60), deadline)
 
         # Draw rows text
         for i, label in enumerate(rows):
-            is_sel = (i == menu.row)
+            is_sel = (i == menu.row) and (screen_type != 'calibrate')
             prefix = '> ' if is_sel else '  '
             color = (255, 225, 100) if is_sel else (185, 175, 160)
-            self._text(42, 140 + 58 * i, prefix + label, color, deadline)
+            y = row_y0 + row_step * i
+            if screen_type == 'controller' and i == 1 and getattr(menu, 'controller_mode', 'auto') != 'manual':
+                draw_text(row_x, y, '  ' + label, (95, 90, 85))
+            elif screen_type == 'calibrate' and i == 0:
+                draw_text(row_x, y, '  ' + label, (255, 225, 100))
+            else:
+                draw_text(row_x, y, prefix + label, color)
 
         # Decorative footer divider lines
-        self._rectangles([(40, 334, 560, 1)], (25, 45, 95), deadline)
-        self._rectangles([(40, 336, 560, 2)], (160, 125, 45), deadline)
+        self._rectangles([(div_x, f_div1_y, div_w, 1)], (25, 45, 95), deadline)
+        self._rectangles([(div_x, f_div2_y, div_w, 2 if not compact else 1)], (160, 125, 45), deadline)
 
         # Footer control instructions
+        if screen_type == 'calibrate':
+            footer_labels = (
+                'PRESS AND RELEASE TO BIND',
+                'WAIT 5S TO SKIP BUTTON',
+                'HOLD SELECT+START: CANCEL',
+            )
+        elif screen_type == 'main':
+            footer_labels = (
+                'DPAD / ARROWS: NAVIGATE',
+                'A / START / ENTER: SELECT',
+                'B / SELECT / ESC: QUIT',
+            )
+        else:
+            footer_labels = (
+                'DPAD / ARROWS: NAVIGATE / CHANGE',
+                'A / START / ENTER: SELECT',
+                'B / SELECT / ESC: BACK',
+            )
         footer_color = (140, 130, 120)
-        for y, label in (
-            (354, 'DPAD / ARROWS: NAVIGATE / CHANGE'),
-            (388, 'A / B / START: SELECT / TOGGLE'),
-            (422, 'SELECT ROW 3 TO EXIT TO SYSTEM'),
-        ):
-            self._text(46, y, label, footer_color, deadline)
+        for fy, label in zip(footer_ys, footer_labels):
+            draw_text(row_x, fy, label, footer_color)
 
-        # Never clear the visible window while assembling text and borders.
         # Publish only the complete frame, in one core-X11 CopyArea request.
         self._request(62, 0, struct.pack('<IIIhhhhHH', self.pixmap, self.window,
-                      self.gc, 0, 0, 0, 0, WIDTH, HEIGHT), deadline)
+                      self.gc, 0, 0, 0, 0, self.width, self.height), deadline)
         self._roundtrip(deadline)
 
     def actions(self):
         if self.socket is None:
             raise MenuDisplayError('protocol_error')
         deadline = time.monotonic() + TIMEOUT
-        # A readable partial frame must finish within the same bounded timeout.
         for _ in range(MAX_EVENTS):
             if not self._buffer and not select.select([self.socket], [], [], 0)[0]:
                 break
@@ -464,7 +582,6 @@ class Screen:
         return result
 
     def close(self):
-        # Disconnect destroys this client's resources, even after a server error.
         client, self.socket = self.socket, None
         if client is not None:
             client.close()

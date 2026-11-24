@@ -31,7 +31,16 @@ mm6_log() {
 }
 mm6_log "launcher_start pid=$$ uid=$(id -u) port=$MM6_PORT port_version=$PORT_VERSION"
 mm6_event "\"event\":\"phase\",\"phase\":\"preflight\",\"port_version\":\"$PORT_VERSION\",\"runtime_version\":\"$RUNTIME_VERSION\""
-[[ $(id -u) != 0 || -n "${MM6_TESTING:-}" ]] || { mm6_log 'refuse_root_launcher'; exit 1; }
+# On single-user systems (Knulli/Batocera), running as root is standard.
+# On multi-user systems (ArkOS), never execute as root from outside Ports.
+is_knulli=0
+if [[ -d /userdata/system || -f /userdata/system/knulli.conf || -f /userdata/system/batocera.conf ]]; then
+  is_knulli=1
+fi
+if [[ $(id -u) == 0 && "$is_knulli" != 1 && -z "${MM6_TESTING:-}" ]]; then
+  mm6_log 'refuse_root_launcher'
+  exit 1
+fi
 
 XDG_DATA_HOME=${XDG_DATA_HOME:-$HOME/.local/share}
 if [ -d "/opt/system/Tools/PortMaster/" ]; then
@@ -49,12 +58,26 @@ else
 fi
 
 [[ -f "$controlfolder/control.txt" ]] || { mm6_log "missing_portmaster_control path=$controlfolder/control.txt"; exit 1; }
-source "$controlfolder/control.txt" || { mm6_log 'portmaster_control_failed'; exit 1; }
-export PORT_32BIT=Y
-[ -f "${controlfolder}/device_info.txt" ] && source "${controlfolder}/device_info.txt"
-[ -f "${controlfolder}/mod_${CFW_NAME}.txt" ] && source "${controlfolder}/mod_${CFW_NAME}.txt"
-get_controls || { mm6_log 'get_controls_failed'; exit 1; }
+display_override=${MM6_DISPLAY_RESOLUTION:-}
+host_xdg_runtime=${XDG_RUNTIME_DIR:-}
+mm6_portmaster_init() {
+  local -x NO_SDL_RESOLUTION=1
+  # Older Knulli hooks can ignore NO_SDL_RESOLUTION; keep them off KMS.
+  if [[ "$is_knulli" == 1 ]]; then local -x SDL_VIDEODRIVER=dummy; fi
+  source "$controlfolder/control.txt" || { mm6_log 'portmaster_control_failed'; return 1; }
+  export PORT_32BIT=Y
+  [ -f "${controlfolder}/device_info.txt" ] && source "${controlfolder}/device_info.txt"
+  [ -f "${controlfolder}/mod_${CFW_NAME}.txt" ] && source "${controlfolder}/mod_${CFW_NAME}.txt"
+  get_controls || { mm6_log 'get_controls_failed'; return 1; }
+}
+mm6_portmaster_init || exit 1
 mm6_log "portmaster_ready cfw=${CFW_NAME:-unknown}"
+if [[ ${CFW_NAME:-} == knulli ]]; then is_knulli=1; fi
+source "$MM6_PORT/scripts/display-probe.sh" || exit 1
+mm6_detect_display "$controlfolder" "$is_knulli" "$display_override"
+export MM6_DISPLAY_RESOLUTION="$disp_res"
+mm6_log "display_portmaster status=$disp_probe duration_ms=$disp_probe_ms"
+mm6_log "display_resolution_detected src=$disp_src res=$MM6_DISPLAY_RESOLUTION"
 if ! command -v python3 >/dev/null 2>&1; then
   mm6_log 'python3_missing_for_runtime_verification'
   exit 1
@@ -118,6 +141,9 @@ fi
 SUDO=()
 read -r -a SUDO <<< "${ESUDO:-sudo -n}"
 [[ ${SUDO[0]:-} == sudo ]] && SUDO+=(-n)
+if [[ $(id -u) -eq 0 ]]; then
+  SUDO=()
+fi
 
 export MM6_GPTOKEYB="${GPTOKEYB:-}" MM6_CONTROLLER_CONFIG="${sdl_controllerconfig:-}"
 export MM6_HOME="$HOME" MM6_USER="$(id -un)" MM6_STATE="$HOME/.local/share/mm6-r36s"
@@ -165,11 +191,18 @@ mm6_weston_mounted=1
 export MM6_WESTON="$MM6_RUN/weston"
 export MM6_PARENT_MNT_NS="$(readlink /proc/self/ns/mnt)"
 
-"${SUDO[@]}" unshare --mount --propagation private setsid env \
+if command -v unshare >/dev/null 2>&1; then
+  UNSHARE_CMD=(unshare --mount --propagation private)
+else
+  UNSHARE_CMD=(python3 -B "$MM6_PORT/scripts/unshare_shim.py" --mount --propagation private)
+fi
+
+"${SUDO[@]}" "${UNSHARE_CMD[@]}" setsid env \
   PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${PATH:-}" \
   MM6_PORT="$MM6_PORT" MM6_PORT_VERSION="$PORT_VERSION" MM6_LOG_DIR="$MM6_LOG_DIR" MM6_RUN="$MM6_RUN" MM6_WESTON="$MM6_WESTON" MM6_USER="$MM6_USER" MM6_HOME="$MM6_HOME" MM6_STATE="$MM6_STATE" \
   MM6_WINE="$MM6_WINE" MM6_BOX="$MM6_BOX" MM6_PREFIX="$MM6_PREFIX" \
   MM6_GPTOKEYB="$MM6_GPTOKEYB" MM6_CONTROLLER_CONFIG="$MM6_CONTROLLER_CONFIG" MM6_PARENT_MNT_NS="$MM6_PARENT_MNT_NS" MM6_HOST_NATIVE_LIBS="${LD_LIBRARY_PATH:-}" \
+  MM6_DISPLAY_RESOLUTION="$MM6_DISPLAY_RESOLUTION" MM6_HOST_XDG_RUNTIME="$host_xdg_runtime" \
   bash "$MM6_PORT/scripts/weston-session.sh" & runner_pid=$!
 
 wait "$runner_pid"

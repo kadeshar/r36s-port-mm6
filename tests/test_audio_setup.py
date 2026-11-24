@@ -50,28 +50,37 @@ class AudioSetupTests(unittest.TestCase):
                              (selection, result.stderr))
 
     @unittest.skipUnless(BASH, "Bash unavailable")
-    def test_mixer_capture_failure_and_raw_channels(self):
-        helper = TEXT[TEXT.index('set_session_volume() {'):TEXT.index('\necho "[MM6] Audio mode: ON')]
+    def test_verified_route_and_fallback_use_matching_box_environment(self):
+        helper = TEXT[TEXT.index('audio_route=legacy_alsa'):TEXT.index('\nwine_started=0')]
         body = r'''
 set -eu
-mm6_event() { :; }
-mixer_restore_values=; mixer_changed=0
-amixer() { return 1; }
-set_session_volume 40%
-[[ "$mixer_changed" == 0 && -z "$mixer_restore_values" ]]
-amixer() {
-  if [[ "$1" == cget ]]; then printf '  : values=7,19\n'; else [[ "$1" == sset && "$3" == 40% ]]; fi
+mm6_event() { event=$1; }
+python3() { printf '%s\n' "$fake_output"; }
+MM6_PORT=/mm6
+MM6_WORK=$1
+MM6_NATIVE_LIBS=/native
+select_route() {
+''' + helper + r'''
 }
-set_session_volume 40%
-[[ "$mixer_changed" == 1 && "$mixer_restore_values" == 7,19 ]]
-mixer_changed=0
-amixer() { printf '  : values=bad\n'; }
-set_session_volume 40%
-[[ "$mixer_changed" == 0 ]]
+fake_output=$'ready\n/usr/lib32/alsa-lib\n/run/user/1000/pulse/native'
+select_route
+[[ "$event" == 'audio_firmware_probe status=probe_failed route=legacy_alsa' ]]
+[[ " ${box_env[*]} " == *" LD_LIBRARY_PATH=/mm6/compat/alsa-legacy-armhf:/native "* ]]
+printf 'fixture' > "$MM6_WORK/alsa-pulse-verified.conf"
+select_route
+[[ "$event" == 'audio_firmware_probe status=ready route=firmware_pulse' ]]
+[[ " ${box_env[*]} " == *" ALSA_PLUGIN_DIR=/usr/lib32/alsa-lib PULSE_SERVER=unix:/run/user/1000/pulse/native "* ]]
+[[ " ${box_env[*]} " == *" LD_LIBRARY_PATH=/native "* ]]
+fake_output=probe_timeout
+select_route
+[[ "$event" == 'audio_firmware_probe status=probe_timeout route=legacy_alsa' ]]
+[[ " ${box_env[*]} " == *" -u ALSA_PLUGIN_DIR -u PULSE_SERVER ALSA_CONFIG_PATH=/mm6/asound.conf "* ]]
 '''
-        result = subprocess.run([BASH, '-c', helper + body], stdin=subprocess.DEVNULL, capture_output=True,
-                                text=True, timeout=10)
-        self.assertEqual(result.returncode, 0, result.stderr)
+        with tempfile.TemporaryDirectory(prefix='audio-route-', dir=ROOT / '.temp') as directory:
+            relative = Path(directory).relative_to(ROOT).as_posix()
+            result = subprocess.run([BASH, '-c', body, '_', relative], stdin=subprocess.DEVNULL,
+                                    cwd=ROOT, capture_output=True, text=True, timeout=10)
+            self.assertEqual(result.returncode, 0, result.stderr)
 
     @unittest.skipUnless(BASH, "Bash unavailable")
     def test_registry_parser_synthetic(self):
@@ -105,29 +114,26 @@ if verify_registry_value key soundflag REG_DWORD 0x00000009; then exit 1; fi
             self.assertEqual(result.returncode, 0, result.stderr)
 
     @unittest.skipUnless(BASH, "Bash unavailable")
-    def test_cleanup_restores_only_captured_volume(self):
+    def test_cleanup_does_not_touch_mixer(self):
         helper = TEXT[TEXT.index('cleanup_game() {'):TEXT.index('\ntrap cleanup_game EXIT')]
-        for changed in (0, 1):
-            for action, expected in [('exit 7', 7), ('kill -TERM $$', 143)]:
-                # Only isolated cleanup function with every external effect stubbed.
-                body = f'''
+        for action, expected in [('exit 7', 7), ('kill -TERM $$', 143)]:
+            # Only isolated cleanup function with every external effect stubbed.
+            body = f'''
 set -u
-mixer_changed={changed}; mixer_restore_values=7,19; wine_started=0
+wine_started=0
 MM6_KILL_PID_FILE=unused; MM6_GAME_STAGE=unused; MM6_WORK=unused
-mm6_event() {{ if [[ "$1" == mixer_restored ]]; then printf 'RESTORE:%s\\n' "$restored"; fi; }}
+mm6_event() {{ :; }}
 rm() {{ :; }}
 stop_child() {{ :; }}
-amixer() {{ restored="$*"; }}
+amixer() {{ printf MIXER_WRITE; }}
 trap cleanup_game EXIT
 trap 'exit 143' TERM
 {action}
 '''
-                result = subprocess.run([BASH, '-c', helper + body], stdin=subprocess.DEVNULL,
-                                        capture_output=True, text=True, timeout=10)
-                self.assertEqual(result.returncode, expected, result.stderr)
-                self.assertEqual('RESTORE:' in result.stdout, changed == 1)
-                if changed:
-                    self.assertIn("RESTORE:cset name='Playback Volume' 7,19", result.stdout)
+            result = subprocess.run([BASH, '-c', helper + body], stdin=subprocess.DEVNULL,
+                                    capture_output=True, text=True, timeout=10)
+            self.assertEqual(result.returncode, expected, result.stderr)
+            self.assertNotIn('MIXER_WRITE', result.stdout)
 
     def test_hashes_follow_staging(self):
         self.assertIn('staged_sha256', TEXT)
@@ -154,18 +160,9 @@ trap 'exit 143' TERM
         self.assertNotIn('query "$key" /s', section)
         self.assertLess(ready, TEXT.index('mm6_event "game_launch'))
 
-    def test_mixer_guard_and_early_cleanup(self):
-        trap = TEXT.index('trap cleanup_game EXIT')
-        change = TEXT.index("amixer sset 'Playback'")
-        self.assertLess(trap, TEXT.index('set_session_volume "$session_volume"'))
-        self.assertIn('amixer cget', TEXT)
-        self.assertIn('amixer cset', TEXT)
-        self.assertIn('mixer_restore_values', TEXT)
-        self.assertIn('mixer_unchanged capture_failed', TEXT)
-        self.assertIn('mixer_unchanged capture_invalid', TEXT)
-        self.assertIn('session_volume=40%', TEXT)
-        self.assertEqual(TEXT.count('set_session_volume "$session_volume"'), 1)
-        self.assertLess(TEXT.index('mixer_changed=1'), change)
+    def test_no_mixer_writes_and_early_cleanup(self):
+        self.assertLess(TEXT.index('trap cleanup_game EXIT'), TEXT.index('# Start gptokeyb'))
+        self.assertNotIn('amixer', TEXT)
         self.assertIn('if [[ "$wine_started" == 1 ]]; then', TEXT)
         self.assertNotIn('killall', TEXT)
         self.assertNotIn('pkill', TEXT)

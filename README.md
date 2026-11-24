@@ -9,13 +9,13 @@ The project combines **PortMaster**, the **Westonpack Wayland/X11** compositor, 
 ## 🚀 Key Production Features
 
 - **Verified OS Compatibility:** Start menu and launcher verified across ArkOS, dArkOS, and dArkOSen firmware families.
-- **Stable Display on 640×480 LCD:** Weston compositor uses DRM/KMS (`card0`) with Mali-G31 GL composition; game rendering remains safe GDI DirectDraw at native 640×480 resolution (4:3 aspect ratio).
+- **Display Detection:** Weston uses DRM/KMS (`card0`) with GL composition. The launcher chooses the physical viewport from a timed PortMaster probe, a connected DRM output, or a visible framebuffer mode, with a 640×480 fallback. The Wine desktop and GDI DirectDraw stay at 640×480 (4:3).
 - **CPU Performance Optimization:** Box86 production dynarec settings (`BIGBLOCK=2`, `SAFEFLAGS=1`, `STRONGMEM=0`, `CALLRET=0`) tuned for RK3326 Cortex-A35 cores.
 - **RAM Protection:** Reduced swappiness (`vm.swappiness=10`), memory guards, and system buffer cache flushing prevent memory thrashing on slow microSD storage.
 - **Full Gamepad Controls (1:1 with OpenEnroth):** Comprehensive controls layout ported directly from the PortMaster OpenEnroth scheme. Left analog stick drives smooth radial mouse cursor navigation; face and shoulder buttons handle exploration, combat, spells, and flight.
 - **Working Escape & Menu Navigation:** `SELECT` acts as `ESC` to dismiss dialogs, dialogue trees, shops, and menus, or open Game Options in the field. Additionally, `SELECT + B` serves as a reliable secondary Escape shortcut.
-- **Audio Architecture:** DirectSound routed via DSOAL and OpenAL Soft with legacy ARMHF time32 ALSA backend to RK817 sound chip; signal-safe Miles Sound System (WinMM waveOut) staging eliminating POSIX signal thrashing; startup menu toggle (`AUDIO ON / AUDIO OFF`).
-- **Themed Start Menu:** X11 start menu to configure Audio mode (`ON` / `OFF`) and HUD performance overlay levels. Choices persist in `~/.local/share/mm6-r36s`.
+- **Audio Detection:** DirectSound still uses DSOAL and OpenAL Soft through WinMM/ALSA. The launcher uses firmware PulseAudio or PipeWire's Pulse server only after verifying a live sink and both ARMHF ALSA playback paths; otherwise it keeps MM6's legacy time32 ALSA path for RK817. It does not change firmware mixer levels.
+- **Themed Start Menu:** X11 start menu with performance overlay and controller setup. Choices persist in `~/.local/share/mm6-r36s`.
 - **On-Screen Keyboard (OSK):** Built-in fantasy-styled virtual keyboard for character creation and party generation without physical keyboards. Triggered via **FN + X** (or **SELECT + X**), with direct text injection into Wine.
 - **Real-Time Performance Overlay:** In-game HUD showing FPS, frametimes, 1% low, and 0.1% low metrics without affecting game rendering.
 

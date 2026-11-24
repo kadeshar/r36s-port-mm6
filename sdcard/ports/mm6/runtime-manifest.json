@@ -57,6 +57,12 @@
       "kind": "compatibility",
       "bytes": 590552,
       "sha256": "899e6f5164ab24fe2863aa22f102f3baa60dc4a0f9978e79ed4588fab57b78f8"
+    },
+    {
+      "file": "compat/alsa-native/alsa-native.armhf",
+      "kind": "compatibility",
+      "bytes": 5540,
+      "sha256": "f320169c7c596136949f2ff7210808534708a9d22a1de9014179597b05f1aa21"
     }
   ]
 }

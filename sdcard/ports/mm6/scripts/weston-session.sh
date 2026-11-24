@@ -12,6 +12,14 @@ ALIAS="/run/mm6-r36s-$BASHPID"
 seat_pid=; weston_pid=; app_pid=; alias_mounted=0; alias_created=0; tmp_mounted=0; run_mounted=0; host_run_mounted=0
 mm6_game_mounted=0; mm6_saves_mounted=0; MM6_GAME_DIR=; MM6_WORK=
 
+run_as_user() {
+  if [[ "${MM6_USER:-}" != "root" && $(id -u) == 0 ]] && command -v runuser >/dev/null 2>&1; then
+    runuser -u "$MM6_USER" --preserve-environment -- "$@"
+  else
+    "$@"
+  fi
+}
+
 SOURCE_DIR=$(dirname "$0")
 last_event_ms=
 now_ms() {
@@ -104,7 +112,7 @@ export XDG_RUNTIME_DIR="$R/wayland"
 mkdir -m700 -p "$XDG_RUNTIME_DIR" "$R/bin"
 chown "$uid:$gid" "$XDG_RUNTIME_DIR" "$R/bin"
 
-runuser -u "$MM6_USER" --preserve-environment -- python3 -B "$MM6_PORT/scripts/x11_auth.py" --path "$MM6_XAUTHORITY" || exit 2
+run_as_user python3 -B "$MM6_PORT/scripts/x11_auth.py" --path "$MM6_XAUTHORITY" || exit 2
 [[ -f "$MM6_XAUTHORITY" && $(stat -c %a "$MM6_XAUTHORITY") == 600 ]] || exit 2
 
 printf '#!/bin/bash\nexport PATH="%s/bin:$PATH"\nexport XKB_CONFIG_ROOT="%s/share/xkb"\nexec "%s/bin/Xwayland" "$@" -auth "%s/xauthority" -fp built-ins\n' "$W" "$W" "$W" "$R" > "$R/bin/Xwayland"
@@ -120,7 +128,18 @@ if CRUSTY_LIBGBM=$(python3 -B "$MM6_PORT/scripts/graphics_probe.py" --weston "$W
 if CRUSTY_LIBDRM=$(python3 -B "$MM6_PORT/scripts/graphics_probe.py" --weston "$W" --role drm --arch aarch64 --search "$native_search"); then export CRUSTY_LIBDRM; else unset CRUSTY_LIBDRM; fi
 
 export CRUSTY_NO_LIBINPUT=1 CRUSTY_BLOCK_INPUT=0 CRUSTY_SHOW_CURSOR=1 CRUSTY_WLMODE=0 CRUSTY_WLDISP=wayland-mm6
-export CRUSTY_RESOLUTION=640x480
+display_res="${MM6_DISPLAY_RESOLUTION:-640x480}"
+if [[ "$display_res" =~ ^([0-9]{3,4})x([0-9]{3,4})$ ]]; then
+  _dw=${BASH_REMATCH[1]} _dh=${BASH_REMATCH[2]}
+  if (( _dw < 320 || _dw > 3840 || _dh < 240 || _dh > 2160 )); then
+    display_res="640x480"
+  fi
+else
+  display_res="640x480"
+fi
+export MM6_DISPLAY_RESOLUTION="$display_res"
+export CRUSTY_RESOLUTION="$display_res"
+mm6_event "\"event\":\"display_applied\",\"viewport\":\"$display_res\",\"game_desktop\":\"640x480\""
 export MM6_NATIVE_LIBS="$W/lib_armhf/extra_wayland:$W/lib_armhf:/usr/local/lib/arm-linux-gnueabihf:/usr/lib/arm-linux-gnueabihf:/lib/arm-linux-gnueabihf:/usr/lib32"
 export MM6_NATIVE64_LIBS="$W/lib_aarch64:/usr/local/lib/aarch64-linux-gnu:/usr/lib/aarch64-linux-gnu:/lib/aarch64-linux-gnu"
 
@@ -144,7 +163,7 @@ SDL_VIDEO_EGL_DRIVER="$CRUSTY_LIBEGL" LD_LIBRARY_PATH="$backendlib:$W/lib_aarch6
 for ((i=0;i<50;i++)); do [[ -S "$SEATD_SOCK" ]] && break; kill -0 "$seat_pid" 2>/dev/null || break; sleep 0.1; done
 [[ -S "$SEATD_SOCK" ]] || exit 2
 
-printf '[core]\nxwayland=true\n[output]\nname=DSI-1\nscale=1\nx11-wm-class=MM6.exe,mm6.exe,explorer.exe,Explorer.exe,wine,Wine\nx11-wm-name=Might and Magic,MM6,Wine desktop,Default,explorer.exe\n[output]\nname=DPI-1\nscale=1\nx11-wm-class=MM6.exe,mm6.exe,explorer.exe,Explorer.exe,wine,Wine\nx11-wm-name=Might and Magic,MM6,Wine desktop,Default,explorer.exe\n[input-method]\npath=\n[xwayland]\npath=%s/bin/Xwayland\n' "$R" > "$R/weston.ini"
+printf '[core]\nxwayland=true\n[output]\nname=DSI-1\nscale=1\nx11-wm-class=MM6.exe,mm6.exe,explorer.exe,Explorer.exe,wine,Wine\nx11-wm-name=Might and Magic,MM6,Wine desktop,Default,explorer.exe\n[output]\nname=DPI-1\nscale=1\nx11-wm-class=MM6.exe,mm6.exe,explorer.exe,Explorer.exe,wine,Wine\nx11-wm-name=Might and Magic,MM6,Wine desktop,Default,explorer.exe\n[output]\nname=HDMI-A-1\nscale=1\nx11-wm-class=MM6.exe,mm6.exe,explorer.exe,Explorer.exe,wine,Wine\nx11-wm-name=Might and Magic,MM6,Wine desktop,Default,explorer.exe\n[output]\nname=eDP-1\nscale=1\nx11-wm-class=MM6.exe,mm6.exe,explorer.exe,Explorer.exe,wine,Wine\nx11-wm-name=Might and Magic,MM6,Wine desktop,Default,explorer.exe\n[input-method]\npath=\n[xwayland]\npath=%s/bin/Xwayland\n' "$R" > "$R/weston.ini"
 chmod 600 "$R/weston.ini"; chown "$uid:$gid" "$R/weston.ini"
 cd "$W" || exit 2
 
@@ -165,37 +184,46 @@ if [[ "$ready" != 1 ]]; then
 fi
 
 chgrp "$gid" /tmp/.X11-unix/X0 && chmod 660 /tmp/.X11-unix/X0 || exit 2
-timeout --kill-after=5 35 runuser -u "$MM6_USER" --preserve-environment -- python3 -B "$MM6_PORT/scripts/x11_probe.py" || exit 2
+if [[ "${MM6_USER:-}" != "root" && $(id -u) == 0 ]] && command -v runuser >/dev/null 2>&1; then
+  timeout --kill-after=5 35 runuser -u "$MM6_USER" --preserve-environment -- python3 -B "$MM6_PORT/scripts/x11_probe.py" || exit 2
+else
+  timeout --kill-after=5 35 python3 -B "$MM6_PORT/scripts/x11_probe.py" || exit 2
+fi
 
-# Startup menu (audio & performance overlay selection)
-menu_selection=$(runuser -u "$MM6_USER" --preserve-environment -- env DISPLAY=:0 XAUTHORITY="$MM6_XAUTHORITY" python3 -B "$MM6_PORT/scripts/start_menu.py")
+# Startup menu (overlay & controller selection)
+menu_selection=$(run_as_user env DISPLAY=:0 XAUTHORITY="$MM6_XAUTHORITY" python3 -B "$MM6_PORT/scripts/start_menu.py")
 menu_rc=$?
 if [[ "$menu_rc" == 10 ]]; then
   echo "[MM6] Startup menu cancelled by user"
   exit 0
 fi
 
-menu_audio="alsa"
 menu_fps="0"
+menu_ctrl="auto"
 if [[ "$menu_rc" == 0 ]]; then
   for token in $menu_selection; do
     case "$token" in
-      audio=*) menu_audio="${token#audio=}" ;;
-      fps=*)   menu_fps="${token#fps=}" ;;
+      fps=*)     menu_fps="${token#fps=}" ;;
+      ctrl=*)    menu_ctrl="${token#ctrl=}" ;;
     esac
   done
-  echo "[MM6] Menu selected: audio=$menu_audio perf_overlay=$menu_fps"
+  echo "[MM6] Menu selected: perf_overlay=$menu_fps ctrl=$menu_ctrl"
 else
-  echo "[MM6] Menu failed (rc=$menu_rc); using defaults: audio=alsa overlay=0"
+  echo "[MM6] Menu failed (rc=$menu_rc); using defaults: overlay=0 ctrl=auto"
 fi
 
 # Export environment for run-game.sh
 export MM6_CRUSTY_SDL MM6_CRUSTY_EGL MM6_CRUSTY_GBM MM6_CRUSTY_DRM
 export MM6_NATIVE_LIBS MM6_NATIVE_PRELOAD
-export MM6_AUDIO_MODE="$menu_audio" MM6_FPS_MODE="$menu_fps"
+export MM6_AUDIO_MODE="alsa" MM6_FPS_MODE="$menu_fps"
+export MM6_CONTROLLER_MODE="$menu_ctrl"
+export MM6_DISPLAY_RESOLUTION="$display_res"
 export MM6_PORT_VERSION="${MM6_PORT_VERSION:-1.0-test.1}"
 
-runuser -u "$MM6_USER" --preserve-environment -- env MM6_AUDIO_MODE="$menu_audio" MM6_FPS_MODE="$menu_fps" MM6_PORT_VERSION="$MM6_PORT_VERSION" MM6_GAME_DIR="$MM6_GAME_DIR" MM6_WORK="$MM6_WORK" bash "$MM6_PORT/scripts/run-game.sh" & app_pid=$!
+run_as_user env MM6_AUDIO_MODE="alsa" MM6_FPS_MODE="$menu_fps" \
+  MM6_CONTROLLER_MODE="$menu_ctrl" \
+  MM6_DISPLAY_RESOLUTION="$display_res" MM6_PORT_VERSION="$MM6_PORT_VERSION" \
+  MM6_GAME_DIR="$MM6_GAME_DIR" MM6_WORK="$MM6_WORK" bash "$MM6_PORT/scripts/run-game.sh" & app_pid=$!
 wait "$app_pid"
 rc=$?
 exit "$rc"

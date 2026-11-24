@@ -65,6 +65,7 @@ class StorageTests(unittest.TestCase):
         mm6_dir.mkdir()
         (mm6_dir / 'gamedata').mkdir()
         (mm6_dir / 'scripts').mkdir()
+        shutil.copy2(PORTS / 'mm6/scripts/display-probe.sh', mm6_dir / 'scripts')
         (mm6_dir / 'scripts/verify_manifest.py').write_text('import sys; sys.exit(0)\n', encoding='utf-8')
         (mm6_dir / 'runtime-manifest.json').write_text('{}', encoding='utf-8')
 
@@ -97,6 +98,7 @@ class StorageTests(unittest.TestCase):
         (mm6_dir / 'gamedata').mkdir()
         (mm6_dir / 'gamedata/MM6.exe').write_bytes(b'exe')
         (mm6_dir / 'scripts').mkdir()
+        shutil.copy2(PORTS / 'mm6/scripts/display-probe.sh', mm6_dir / 'scripts')
         (mm6_dir / 'scripts/verify_manifest.py').write_text('import sys; sys.exit(0)\n', encoding='utf-8')
         (mm6_dir / 'runtime-manifest.json').write_text('{}', encoding='utf-8')
         (mm6_dir / 'scripts/storage.sh').write_bytes(b'mm6_prepare_storage() { echo "STORAGE_PREPARE_REACHED"; exit 0; }\n')
@@ -114,3 +116,18 @@ class StorageTests(unittest.TestCase):
         log_file = mm6_dir / 'logs/launcher.log'
         if log_file.exists():
             self.assertNotIn('missing_game_files', log_file.read_text(encoding='utf-8'))
+
+    def test_launcher_knulli_resets_sudo_when_root(self):
+        launcher = (PORTS / 'Might and Magic VI.sh').read_text(encoding='utf-8')
+        self.assertIn('if [[ $(id -u) -eq 0 ]]; then', launcher)
+        self.assertIn('SUDO=()', launcher)
+
+    def test_launcher_unshare_shim_fallback(self):
+        launcher = (PORTS / 'Might and Magic VI.sh').read_text(encoding='utf-8')
+        self.assertIn('unshare_shim.py', launcher)
+        self.assertTrue((PORTS / 'mm6/scripts/unshare_shim.py').is_file())
+
+    def test_namespace_is_mountpoint_fallback(self):
+        namespace = (PORTS / 'mm6/scripts/private-namespace.sh').read_text(encoding='utf-8')
+        self.assertIn('is_mountpoint()', namespace)
+        self.assertIn('! is_mountpoint "$ALIAS"', namespace)
